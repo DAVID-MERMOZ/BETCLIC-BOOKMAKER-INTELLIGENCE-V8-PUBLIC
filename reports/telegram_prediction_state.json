@@ -1,7 +1,9 @@
 {
   "pending": {
     "todays_sample_predictions.csv": {
-      "sent_parts": [],
+      "sent_parts": [
+        0
+      ],
       "signature": "81c8f74ea58615fa54172d8bbf039bbbf8ba4d3d86937983e14d5991a7410598",
       "total_parts": 1
     }
