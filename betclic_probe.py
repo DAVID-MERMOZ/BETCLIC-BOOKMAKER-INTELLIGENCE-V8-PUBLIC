@@ -132,37 +132,28 @@ def main():
 
     success = 0
     errors = 0
+    excluded = 0
+    error_types = {}
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         futures = {
             executor.submit(fetch_match_detail, item.id): item
             for item in matches
             if getattr(item, "id", None) is not None
         }
-        for completed, future in enumerate(as_completed(futures), 1):
-            listed_match = futures[future]
+        for future in as_completed(futures):
             try:
                 match = future.result()
                 kickoff = parse_utc(getattr(match, "date", None))
                 if kickoff is None or kickoff <= now or getattr(match, "is_live", False):
-                    print(
-                        f"[{completed}/{len(futures)}] EXCLU APRES DETAIL : "
-                        f"{listed_match.name} | date/live incoherent"
-                    )
+                    excluded += 1
                     continue
                 save_match(match)
                 save_odds(match)
                 success += 1
-                print(
-                    f"[{completed}/{len(futures)}] ENREGISTRE : "
-                    f"{match.name} | debut={kickoff.isoformat()} | "
-                    f"marches={len(match.markets)}"
-                )
             except Exception as error:
                 errors += 1
-                print(
-                    f"[{completed}/{len(futures)}] ERREUR : "
-                    f"{listed_match.name} | {type(error).__name__}: {error}"
-                )
+                error_name = type(error).__name__
+                error_types[error_name] = error_types.get(error_name, 0) + 1
 
     with sqlite3.connect(DB_PATH) as conn:
         match_count = conn.execute(
@@ -182,7 +173,9 @@ def main():
     print("FIXTURES FUTURES EN BASE :", future_count)
     print("ENREGISTREMENTS DE COTES :", odds_count)
     print("MATCHS FUTURS ENRICHIS :", success)
+    print("FIXTURES EXCLUES APRES DETAIL :", excluded)
     print("ERREURS DETAIL :", errors)
+    print("TYPES ERREURS DETAIL :", error_types)
     print(f"DUREE TOTALE : {elapsed:.1f} secondes")
     print("STATUT :", "SUCCES" if success > 0 and future_count > 0 and integrity == "ok" else "ECHEC")
 
