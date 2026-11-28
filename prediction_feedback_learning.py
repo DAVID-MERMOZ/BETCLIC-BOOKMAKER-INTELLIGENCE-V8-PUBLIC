@@ -21,7 +21,7 @@ MIN_TRAIN = 50
 MIN_HOLDOUT = 20
 MIN_BRIER_GAIN = 0.002
 MIN_LOGLOSS_GAIN = 0.005
-DB_PATH = Path("data/betclic_history.db")
+DB_PATH = Path("data/betclic_prediction_learning.db")
 STATUS_PATH = Path("reports/prediction_feedback_status.csv")
 
 
