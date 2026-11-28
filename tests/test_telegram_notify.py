@@ -432,7 +432,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.state_path.write_text(json.dumps(legacy), encoding="utf-8")
         sender = Mock()
         result = self._process(self.rows, sender)
-        self.assertEqual(result["status"], "UNCHANGED_SKIPPED")
+        self.assertEqual(result["status"], "LEGACY_STATE_MIGRATED_UNCHANGED")
         self.assertEqual(sender.call_count, 0)
         migrated = json.loads(self.state_path.read_text(encoding="utf-8"))
         self.assertEqual(migrated["version"], 3)
