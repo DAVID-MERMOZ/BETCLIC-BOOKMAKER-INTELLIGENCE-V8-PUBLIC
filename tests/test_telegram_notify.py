@@ -233,6 +233,17 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(sender.call_count, 2)
         self.assertTrue(sender.call_args.args[0].startswith("REVISION:"))
 
+    def test_consensus_method_change_sends_revision_even_when_market_status_is_same(self):
+        sender = Mock()
+        initial = [dict(self.rows[0], market_status="AVAILABLE",
+                        consensus_method="85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL")]
+        self._process(initial, sender)
+        changed = [dict(initial[0],
+                        consensus_method="90_PERCENT_MARKET_10_PERCENT_EXPERIMENTAL_MODEL")]
+        result = self._process(changed, sender)
+        self.assertEqual(result["status"], "REVISION_SENT")
+        self.assertEqual(sender.call_count, 2)
+
     def test_metadata_and_row_order_only_do_not_trigger_message(self):
         sender = Mock()
         second = dict(
