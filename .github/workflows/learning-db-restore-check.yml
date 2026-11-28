@@ -1,0 +1,51 @@
+name: Validate public prediction-learning database restore
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/learning-db-restore-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  restore-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download public learning database snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download betclic-learning-public-latest \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "betclic_prediction_learning.db.gz" \
+            --dir /tmp
+          test -s /tmp/betclic_prediction_learning.db.gz
+          gzip -t /tmp/betclic_prediction_learning.db.gz
+          gzip -dc /tmp/betclic_prediction_learning.db.gz > /tmp/betclic_prediction_learning.db
+
+      - name: Verify restored SQLite database
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          db = Path("/tmp/betclic_prediction_learning.db")
+          assert db.is_file() and db.stat().st_size > 0
+          with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+              check = conn.execute("PRAGMA quick_check").fetchone()[0]
+              assert check == "ok", check
+              table = conn.execute(
+                  "SELECT 1 FROM sqlite_master WHERE type='table' AND name='prediction_history'"
+              ).fetchone()
+              assert table, "prediction_history table missing"
+              count = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
+          print(f"PUBLIC_RESTORE_OK; prediction_history_rows={count}")
+          PY
