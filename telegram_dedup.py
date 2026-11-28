@@ -251,22 +251,9 @@ def load_state(path=STATE_PATH, commit_to_git=None):
     matches = {}
     legacy_sources = {}
     for source_key, raw_entry in state["sources"].items():
-        entry = _safe_legacy_entry(raw_entry)
-        predictions = raw_entry.get("predictions") if isinstance(raw_entry, dict) else None
-        if isinstance(predictions, list) and predictions:
-            for prediction in predictions:
-                if not isinstance(prediction, dict):
-                    raise RuntimeError("Ancienne prédiction Telegram invalide; envoi bloqué par sécurité.")
-                row = dict(prediction)
-                if row.get("match_key"):
-                    row["match_id"] = row["match_key"]
-                key = _state_match_key(source_key, row)
-                matches[key] = {
-                    "signature": _signature(canonical_prediction_row(row)),
-                    "sent_at_utc": entry["sent_at_utc"],
-                }
-        else:
-            legacy_sources[str(source_key)] = entry
+        # Even v1 raw rows are reconciled through the legacy table digest first.
+        # This avoids guessing when newer semantic fields were not stored then.
+        legacy_sources[str(source_key)] = _safe_legacy_entry(raw_entry)
 
     raw_pending = state.get("pending", {})
     if not isinstance(raw_pending, dict):
@@ -470,6 +457,8 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
         else:
             groups["revision" if previous else "first"].append(item)
 
+    first_count = len(groups["first"])
+    revision_count = len(groups["revision"])
     prefix = f"{source_key}::"
     pending_ids = [
         key for key in state["pending"]
@@ -490,8 +479,6 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
         )
         groups[kind] = []
 
-    first_count = len(groups["first"])
-    revision_count = len(groups["revision"])
     for kind in ("first", "revision"):
         if groups[kind]:
             messages_sent += _send_group(
