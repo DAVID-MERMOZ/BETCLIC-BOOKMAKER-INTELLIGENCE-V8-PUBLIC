@@ -467,7 +467,7 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     print("Couverture des classes :", dict(counts))
     print("Validation croisee :", evaluation_status or "non executee")
     print("Statut du modele :", pilot_status)
-    feedback = load_and_fit(db_path)
+    feedback = load_and_fit(Path('data/betclic_prediction_learning.db'))
     upcoming, rejected = build_upcoming_dataset(db_path)
     history_for_goals = load_history_from_db(db_path)
     predictions = []
