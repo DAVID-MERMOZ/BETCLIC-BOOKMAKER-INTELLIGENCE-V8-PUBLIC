@@ -24,7 +24,7 @@ EXPECTED_GOAL_FIELDS = {"lambda_home", "lambda_away"}
 TEXT_FIELDS = (
     "competition_name", "match_name", "kickoff_utc",
     "prediction", "prediction_1x2", "action_status",
-    "market_status", "comparison_status", "model_status",
+    "market_status", "comparison_status", "model_status", "consensus_method",
     "validation_status", "calibration_status",
     "history_quality", "goal_model_status",
     "market_movement_status", "market_movement_pattern",
