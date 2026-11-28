@@ -99,6 +99,22 @@ jobs:
             exit 1
           fi
 
+      - name: Restaurer la base neuve d'apprentissage (si deja sauvegardee)
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          if gh release view betclic-learning-latest --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 >/dev/null 2>&1; then
+            gh release download betclic-learning-latest \
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
+              --pattern "betclic_prediction_learning.db.gz" --dir /tmp
+            gzip -dc /tmp/betclic_prediction_learning.db.gz > data/betclic_prediction_learning.db
+            rm -f /tmp/betclic_prediction_learning.db.gz
+          else
+            echo "Aucune base d'apprentissage precedente : creation d'une base neuve."
+          fi
+
       - name: Verifier la couverture Football-Data (lecture seule)
         env:
           FOOTBALL_DATA_API_TOKEN: ${{ secrets.FOOTBALL_DATA_API_TOKEN }}
@@ -136,6 +152,26 @@ jobs:
 
       - name: Evaluer le modele independant de forme des equipes
         run: python team_form_model_experiment.py
+
+      - name: Enregistrer les nouvelles predictions et evaluer les scores confirmes
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: python prediction_learning_store.py
+
+      - name: Sauvegarder durablement la base d'apprentissage dans le depot prive
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          gzip -c data/betclic_prediction_learning.db > /tmp/betclic_prediction_learning.db.gz
+          if ! gh release view betclic-learning-latest --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 >/dev/null 2>&1; then
+            gh release create betclic-learning-latest --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
+              --title "BETCLIC prediction learning database" \
+              --notes "Base SQLite neuve des predictions produites depuis l'activation du module."
+          fi
+          gh release upload betclic-learning-latest /tmp/betclic_prediction_learning.db.gz \
+            --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 --clobber
+          rm -f /tmp/betclic_prediction_learning.db.gz
 
       - name: Generer le tableau quotidien unique pour Telegram
         run: python daily_fixture_sample.py
