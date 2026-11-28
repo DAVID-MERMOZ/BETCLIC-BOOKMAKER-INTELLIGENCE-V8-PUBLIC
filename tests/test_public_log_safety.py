@@ -41,10 +41,24 @@ class PublicDataSafetyTests(unittest.TestCase):
         state = json.loads(
             (ROOT / "reports" / "telegram_prediction_state.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(state["version"], 2)
-        for entry in state["sources"].values():
-            self.assertEqual(set(entry), {"signature", "match_count", "sent_at_utc"})
-            self.assertNotIn("predictions", entry)
+        if state["version"] == 2:
+            for entry in state["sources"].values():
+                self.assertEqual(set(entry), {"signature", "match_count", "sent_at_utc"})
+                self.assertNotIn("predictions", entry)
+        else:
+            self.assertEqual(state["version"], 3)
+            self.assertEqual(
+                set(state),
+                {"version", "matches", "pending", "legacy_sources", "legacy_pending"},
+            )
+            for match_key, entry in state["matches"].items():
+                self.assertEqual(len(match_key), 64)
+                self.assertEqual(set(entry), {"signature", "sent_at_utc"})
+            for entry in state["pending"].values():
+                self.assertEqual(set(entry), {
+                    "signature", "match_keys", "sent_parts", "total_parts"
+                })
+                self.assertTrue(all(len(key) == 64 for key in entry["match_keys"]))
         serialized = json.dumps(state)
         self.assertNotIn("match_id", serialized)
         self.assertNotIn("match_name", serialized)
