@@ -1,20 +1,10 @@
 {
-  "pending": {
-    "todays_sample_predictions.csv": {
-      "sent_parts": [
-        0,
-        1,
-        2
-      ],
-      "signature": "f89251ace54a6ac16dda0474373cb2274f3c743fa30a25e3f0c95d5cd12b36ca",
-      "total_parts": 3
-    }
-  },
+  "pending": {},
   "sources": {
     "todays_sample_predictions.csv": {
-      "match_count": 12,
-      "sent_at_utc": "2026-11-29T13:48:35.842226+00:00",
-      "signature": "1b442f58ebe3293dbff68f19ec8903c0a924f1f88a40792e634fb2ee2491f66f"
+      "match_count": 10,
+      "sent_at_utc": "2026-11-29T14:16:18.836891+00:00",
+      "signature": "f89251ace54a6ac16dda0474373cb2274f3c743fa30a25e3f0c95d5cd12b36ca"
     }
   },
   "version": 2
