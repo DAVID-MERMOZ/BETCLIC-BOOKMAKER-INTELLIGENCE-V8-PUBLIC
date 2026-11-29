@@ -128,6 +128,45 @@ jobs:
             echo "Première exécution : aucune Release publique, base neuve."
           fi
 
+      - name: Purger l'archive publique avant tout apprentissage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          db=data/betclic_prediction_learning.db
+          if [ -s "$db" ]; then
+            python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          from prediction_learning_store import sanitize_public_archive
+
+          path = Path("data/betclic_prediction_learning.db")
+          with sqlite3.connect(path) as conn:
+              sanitize_public_archive(conn)
+              conn.commit()
+              assert conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+              assert conn.execute("""
+                  SELECT COUNT(*) FROM prediction_history
+                  WHERE actual_outcome IS NOT NULL
+                     OR actual_home_score IS NOT NULL
+                     OR actual_away_score IS NOT NULL
+                     OR evaluated_at_utc IS NOT NULL
+              """).fetchone()[0] == 0
+              assert conn.execute("""
+                  SELECT COUNT(*) FROM sqlite_master
+                  WHERE type='table' AND name='validated_match_links'
+              """).fetchone()[0] == 0
+          print("ARCHIVE PUBLIQUE ASSAINIE AVANT APPRENTISSAGE.")
+          PY
+            gzip -n -c "$db" > /tmp/betclic_prediction_learning.db.gz
+            gh release upload betclic-learning-public-latest \
+              /tmp/betclic_prediction_learning.db.gz \
+              --repo ${{ github.repository }} --clobber
+            rm -f /tmp/betclic_prediction_learning.db.gz
+          else
+            echo "Aucune archive publique existante à assainir."
+          fi
+
       - name: Verifier la couverture Football-Data (lecture seule)
         env:
           FOOTBALL_DATA_API_TOKEN: ${{ secrets.FOOTBALL_DATA_API_TOKEN }}
