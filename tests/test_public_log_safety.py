@@ -37,18 +37,49 @@ class PublicDataSafetyTests(unittest.TestCase):
         self.assertNotIn("git add", section)
         self.assertNotIn("git push", section)
 
-    def test_public_telegram_state_has_no_fixture_rows(self):
+    def test_public_telegram_state_has_only_hashed_prediction_references(self):
         state = json.loads(
             (ROOT / "reports" / "telegram_prediction_state.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(state["version"], 2)
+        self.assertIn(state["version"], (2, 3))
         for entry in state["sources"].values():
-            self.assertEqual(set(entry), {"signature", "match_count", "sent_at_utc"})
-            self.assertNotIn("predictions", entry)
+            self.assertIn("match_count", entry)
+            self.assertIn("sent_at_utc", entry)
+            if state["version"] == 2:
+                self.assertEqual(set(entry), {"signature", "match_count", "sent_at_utc"})
+                self.assertEqual(len(entry["signature"]), 64)
+            else:
+                self.assertTrue(set(entry).issubset({
+                    "predictions", "legacy_signature", "match_count", "sent_at_utc"
+                }))
+                for key_hash, signature in entry.get("predictions", {}).items():
+                    self.assertEqual(len(key_hash), 64)
+                    self.assertEqual(len(signature), 64)
+                if entry.get("legacy_signature"):
+                    self.assertEqual(len(entry["legacy_signature"]), 64)
+        for entry in state.get("pending", {}).values():
+            self.assertEqual(len(entry["signature"]), 64)
+            for key_hash, signature in entry.get("row_signatures", {}).items():
+                self.assertEqual(len(key_hash), 64)
+                self.assertEqual(len(signature), 64)
         serialized = json.dumps(state)
         self.assertNotIn("match_id", serialized)
         self.assertNotIn("match_name", serialized)
         self.assertNotIn("prob_home", serialized)
+
+    def test_public_learning_archive_is_sanitized_before_model_training(self):
+        workflow = (ROOT / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
+        restore = workflow.index("name: Restaurer la base d'apprentissage depuis la Release publique")
+        sanitize = workflow.index("name: Purger l'archive publique avant tout apprentissage")
+        train = workflow.index("name: Evaluer le modele independant de forme des equipes")
+        self.assertLess(restore, sanitize)
+        self.assertLess(sanitize, train)
+        section = workflow.split(
+            "name: Purger l'archive publique avant tout apprentissage", 1
+        )[1].split("name: Verifier la couverture Football-Data", 1)[0]
+        self.assertIn("sanitize_public_archive", section)
+        self.assertIn("gh release upload", section)
+        self.assertNotIn("betclic_history.db", section)
 
     def test_database_diagnostic_does_not_dump_sqlite_rows(self):
         source = (ROOT / "database_diagnostic.py").read_text(encoding="utf-8")

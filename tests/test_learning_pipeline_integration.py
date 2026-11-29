@@ -1,4 +1,4 @@
-"""End-to-end regression: the new learning DB feeds guarded feedback only."""
+"""End-to-end regression: private results never enter the public feedback store."""
 import csv
 import sqlite3
 import tempfile
@@ -10,14 +10,14 @@ from prediction_feedback_learning import load_completed_forecasts, fit_feedback_
 
 
 class LearningPipelineIntegrationTests(unittest.TestCase):
-    def test_new_predictions_and_confirmed_results_feed_feedback_store(self):
+    def test_private_confirmed_results_do_not_feed_public_feedback_store(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             learning_db = root / "betclic_prediction_learning.db"
-            canonical_db = root / "betclic_history.db"
+            private_db = root / "betclic_history.db"
             predictions_csv = root / "team_form_predictions.csv"
 
-            with sqlite3.connect(canonical_db) as conn:
+            with sqlite3.connect(private_db) as conn:
                 conn.execute("""
                     CREATE TABLE validated_match_links (
                         betclic_match_id TEXT, home_score INTEGER,
@@ -44,18 +44,16 @@ class LearningPipelineIntegrationTests(unittest.TestCase):
                 })
 
             result = persist_and_evaluate(
-                learning_db, predictions_csv, canonical_db,
+                learning_db, predictions_csv,
                 "workflow-100", "2026-11-29T16:00:00+00:00",
             )
             self.assertEqual(result["inserted"], 1)
-            self.assertEqual(result["evaluated"], 1)
+            self.assertEqual(result["evaluated"], 0)
+            self.assertEqual(result["pending_snapshots"], 1)
+            self.assertEqual(result["result_source"], "PRIVATE_DB_NOT_READ")
 
             completed = load_completed_forecasts(learning_db)
-            self.assertEqual(len(completed), 1)
-            self.assertEqual(completed[0]["match_id"], "match-2026-01")
-            self.assertEqual(completed[0]["outcome"], "HOME")
-            self.assertEqual(completed[0]["probs"], [0.55, 0.25, 0.20])
-
+            self.assertEqual(completed, [])
             fitted = fit_feedback_calibrator(completed)
             self.assertIsNone(fitted["model"])
             self.assertEqual(
@@ -63,9 +61,12 @@ class LearningPipelineIntegrationTests(unittest.TestCase):
                 "FEEDBACK_DISABLED_INSUFFICIENT_HISTORY",
             )
 
-            with sqlite3.connect(canonical_db) as conn:
+            with sqlite3.connect(private_db) as conn:
                 self.assertEqual(
-                    conn.execute("SELECT COUNT(*) FROM validated_match_links").fetchone()[0],
+                    conn.execute(
+                        "SELECT COUNT(*) FROM validated_match_links "
+                        "WHERE validation_status='CONFIRMED'"
+                    ).fetchone()[0],
                     1,
                 )
                 self.assertEqual(
@@ -75,6 +76,13 @@ class LearningPipelineIntegrationTests(unittest.TestCase):
                     ).fetchone()[0],
                     0,
                 )
+
+            with sqlite3.connect(learning_db) as conn:
+                row = conn.execute("""
+                    SELECT actual_outcome, actual_home_score, actual_away_score
+                    FROM prediction_history WHERE match_id='match-2026-01'
+                """).fetchone()
+            self.assertEqual(row, (None, None, None))
 
 
 if __name__ == "__main__":
