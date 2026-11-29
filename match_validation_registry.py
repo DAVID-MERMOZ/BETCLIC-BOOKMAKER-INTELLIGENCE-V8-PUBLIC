@@ -10,7 +10,11 @@ FIELDS = [
     "betclic_date", "provider", "provider_match_id", "provider_competition",
     "provider_match", "provider_date", "score", "home_similarity",
     "away_similarity", "date_delta_hours", "candidate_score", "rank",
-    "decision", "validation_status", "validated_by", "validated_at",
+    "decision", "results_in_window", "football_data_in_window", "sportscore_in_window",
+    "squad_compatible_in_window", "team_similarity_qualified", "diagnostic_reason",
+    "best_rejected_provider", "best_rejected_match", "best_rejected_date",
+    "best_home_similarity", "best_away_similarity",
+    "validation_status", "validated_by", "validated_at",
     "validation_notes",
 ]
 MANUAL_FIELDS = ("validation_status", "validated_by", "validated_at", "validation_notes")

@@ -1,5 +1,6 @@
 """Rapprochement candidat Betclic / Football-Data, sans liaison automatique."""
 import csv
+from collections import Counter
 import re
 import sqlite3
 import unicodedata
@@ -90,11 +91,12 @@ TEAM_ALIASES = {
     "unam pumas": "pumas unam",
     "monterrey": "rayados de monterrey",
     "pumas u n a m": "pumas unam",
-    # Variantes K League 1 confirmees par les identifiants/noms officiels du 22/11/2026.
+    # Alias exacts K League : les libelles courts sont ramenes au nom canonique.
     "bucheon": "bucheon 1995",
     "jeju united": "jeju sk",
 }
 MAX_DATE_DELTA_HOURS = 12
+MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
 
 
 def _normalized_tokens(value):
@@ -266,7 +268,7 @@ def main():
             team_similarity_count += 1
             date_score = date_similarity(delta)
             score = 0.45 * hs + 0.45 * aws + 0.10 * date_score
-            if score >= 0.62:
+            if score >= MIN_CANDIDATE_SCORE:
                 found.append((score, delta, hs, aws, r))
 
         reason = diagnostic_reason(
@@ -310,7 +312,18 @@ def main():
                 "provider_date": r["utc_date"], "score": f'{r["home_score"]}-{r["away_score"]}',
                 "home_similarity": round(hs, 4), "away_similarity": round(aws, 4),
                 "date_delta_hours": round(delta, 2), "candidate_score": round(score, 4),
-                "rank": rank, "decision": decision
+                "rank": rank, "decision": decision,
+                "results_in_window": results_in_window,
+                "football_data_in_window": football_data_in_window,
+                "sportscore_in_window": sportscore_in_window,
+                "squad_compatible_in_window": squad_compatible_count,
+                "team_similarity_qualified": team_similarity_count,
+                "diagnostic_reason": reason,
+                "best_rejected_provider": best_rejected[1]["provider"] if best_rejected else "",
+                "best_rejected_match": (best_rejected[1]["home_team"] + " - " + best_rejected[1]["away_team"]) if best_rejected else "",
+                "best_rejected_date": best_rejected[1]["utc_date"] if best_rejected else "",
+                "best_home_similarity": round(best_rejected[2], 4) if best_rejected else "",
+                "best_away_similarity": round(best_rejected[3], 4) if best_rejected else ""
             }
             candidates.append(row)
             # Tous les candidats restent à vérifier manuellement, y compris les très forts.
@@ -331,6 +344,7 @@ def main():
     print("Lignes candidates :", len(candidates))
     print("A examiner :", len(review))
     print("Sans candidat :", len(unmatched))
+    print("REPARTITION DES CAUSES (sans noms de matchs) :", dict(sorted(Counter(row["diagnostic_reason"] for row in unmatched).items())))
     print("Non evaluables / ID absent :", len(non_evaluable))
     print("Identifiants Betclic absents :", sum(1 for b in betclic if not b["match_id"]))
     print("Rapports CSV :", OUT)

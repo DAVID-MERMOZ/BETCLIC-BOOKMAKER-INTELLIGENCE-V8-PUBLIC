@@ -2,114 +2,197 @@ import csv
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
-from apply_validated_results import apply
+
+import apply_validated_results as apply_module
 
 
 class ApplyValidatedResultsTests(unittest.TestCase):
-    def test_corrects_seattle_and_exports_confirmed_rows(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db, registry, export = root/"test.db", root/"registry.csv", root/"export.csv"
-            with sqlite3.connect(db) as conn:
-                conn.execute("""CREATE TABLE provider_results (
-                    provider TEXT, provider_match_id TEXT, home_score INTEGER,
-                    away_score INTEGER, score_json TEXT,
-                    PRIMARY KEY(provider, provider_match_id))""")
-                conn.execute("INSERT INTO provider_results VALUES ('sportscore','vjxm8ghk4ellr6o',3,5,'{}')")
-                conn.execute("INSERT INTO provider_results VALUES ('provider2','abc',2,1,'{}')")
-            fields=["candidate_id","betclic_match_id","betclic_match","betclic_date","provider",
-                    "provider_match_id","provider_competition","provider_match","provider_date",
-                    "score","validation_status","validated_by","validated_at","validation_notes"]
-            with registry.open("w",newline="",encoding="utf-8") as f:
-                w=csv.DictWriter(f,fieldnames=fields); w.writeheader()
-                w.writerow(dict(candidate_id="a",betclic_match_id="1",betclic_match="Seattle",
-                    provider="sportscore",provider_match_id="vjxm8ghk4ellr6o",score="1-1",
-                    validation_status="CONFIRMED"))
-                w.writerow(dict(candidate_id="b",betclic_match_id="2",betclic_match="Other",
-                    provider="provider2",provider_match_id="abc",score="2-1",
-                    validation_status="CONFIRMED"))
-            self.assertEqual(apply(db,registry,export),2)
-            with sqlite3.connect(db) as conn:
-                score=conn.execute("SELECT home_score,away_score FROM provider_results WHERE provider='sportscore'").fetchone()
-                audit=conn.execute("SELECT original_home_score,original_away_score FROM provider_result_corrections").fetchone()
-            self.assertEqual(score,(1,1)); self.assertEqual(audit,(3,5))
-            with export.open(newline="",encoding="utf-8-sig") as f:
-                self.assertEqual(len(list(csv.DictReader(f))),2)
+    def _fixture(self, root, actual="2-1", confirmed="2-1", rows=None):
+        db, registry, export = root / "history.db", root / "registry.csv", root / "validated.csv"
+        with sqlite3.connect(db) as conn:
+            conn.execute(
+                "CREATE TABLE provider_results (provider TEXT, provider_match_id TEXT, "
+                "home_score INTEGER, away_score INTEGER, score_json TEXT)"
+            )
+            home, away = map(int, actual.split("-"))
+            conn.execute(
+                "INSERT INTO provider_results VALUES (?, ?, ?, ?, ?)",
+                ("sportscore", "provider-1", home, away, "{}"),
+            )
+        fields = [
+            "candidate_id", "betclic_match_id", "betclic_match", "betclic_date",
+            "provider", "provider_match_id", "provider_competition", "provider_match",
+            "provider_date", "score", "validation_status", "validated_by",
+            "validated_at", "validation_notes",
+        ]
+        if rows is None:
+            rows = [{
+                "candidate_id": "candidate-1",
+                "betclic_match_id": "betclic-1",
+                "betclic_match": "Home - Away",
+                "betclic_date": "2026-11-29",
+                "provider": "sportscore",
+                "provider_match_id": "provider-1",
+                "provider_match": "Home - Away",
+                "provider_date": "2026-11-29",
+                "score": confirmed,
+                "validation_status": "CONFIRMED",
+                "validated_by": "human",
+                "validated_at": "2026-11-29T00:00:00Z",
+            }]
+        with registry.open("w", newline="", encoding="utf-8-sig") as stream:
+            writer = csv.DictWriter(stream, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+        return db, registry, export
 
-    def test_refuses_mismatch_instead_of_exporting(self):
+    def test_mismatched_score_is_rejected_without_mutation(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp); db=root/"x.db"; registry=root/"r.csv"
+            db, registry, export = self._fixture(Path(tmp), "3-5", "1-1")
+            with self.assertRaisesRegex(RuntimeError, "Incoherence"):
+                apply_module.apply(db, registry, export)
             with sqlite3.connect(db) as conn:
-                conn.execute("CREATE TABLE provider_results (provider TEXT,provider_match_id TEXT,home_score INTEGER,away_score INTEGER,score_json TEXT)")
-                conn.execute("INSERT INTO provider_results VALUES ('sportscore','vjxm8ghk4ellr6o',3,5,'{}')")
-            with registry.open("w",newline="") as f:
-                w=csv.DictWriter(f,fieldnames=["provider","provider_match_id","score","validation_status"]);w.writeheader()
-                w.writerow({"provider":"sportscore","provider_match_id":"vjxm8ghk4ellr6o","score":"0-0","validation_status":"CONFIRMED"})
-            with self.assertRaises(RuntimeError): apply(db,registry,root/"out.csv")
-
-
-    def test_creates_auditable_links_and_is_idempotent(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db, registry, export = root/"db.sqlite", root/"registry.csv", root/"export.csv"
-            with sqlite3.connect(db) as conn:
-                conn.execute("""CREATE TABLE provider_results (
-                    provider TEXT, provider_match_id TEXT, home_score INTEGER,
-                    away_score INTEGER, score_json TEXT,
-                    PRIMARY KEY(provider, provider_match_id))""")
-                conn.executemany("INSERT INTO provider_results VALUES (?, ?, ?, ?, '{}')", [
-                    ("provider_a", "a1", 2, 0), ("provider_b", "b1", 2, 0)
-                ])
-            fields = ["candidate_id", "betclic_match_id", "betclic_match", "betclic_date",
-                      "provider", "provider_match_id", "provider_competition", "provider_match",
-                      "provider_date", "score", "validation_status", "validated_by",
-                      "validated_at", "validation_notes"]
-            with registry.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
-                for cid, provider, pid in [("c1", "provider_a", "a1"), ("c2", "provider_b", "b1")]:
-                    w.writerow({"candidate_id": cid, "betclic_match_id": "betclic-1",
-                                "betclic_match": "Home - Away", "provider": provider,
-                                "provider_match_id": pid, "score": "2-0",
-                                "validation_status": "CONFIRMED", "validated_by": "human"})
-            self.assertEqual(apply(db, registry, export), 2)
-            self.assertEqual(apply(db, registry, export), 2)
-            with sqlite3.connect(db) as conn:
-                rows = conn.execute("""SELECT candidate_id, betclic_match_id, provider,
-                    provider_match_id, home_score, away_score, validation_status
-                    FROM validated_match_links ORDER BY candidate_id""").fetchall()
-            self.assertEqual(len(rows), 2)
-            self.assertEqual(rows[0], ("c1", "betclic-1", "provider_a", "a1", 2, 0, "CONFIRMED"))
-            self.assertEqual(rows[1], ("c2", "betclic-1", "provider_b", "b1", 2, 0, "CONFIRMED"))
-
-    def test_refuses_one_provider_result_linked_to_two_betclic_matches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db, registry = root/"db.sqlite", root/"registry.csv"
-            with sqlite3.connect(db) as conn:
-                conn.execute("""CREATE TABLE provider_results (
-                    provider TEXT, provider_match_id TEXT, home_score INTEGER,
-                    away_score INTEGER, score_json TEXT,
-                    PRIMARY KEY(provider, provider_match_id))""")
-                conn.execute("INSERT INTO provider_results VALUES ('provider_a', 'same', 1, 0, '{}')")
-            fields = ["candidate_id", "betclic_match_id", "provider", "provider_match_id",
-                      "score", "validation_status"]
-            with registry.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
-                w.writerow({"candidate_id": "c1", "betclic_match_id": "betclic-1",
-                            "provider": "provider_a", "provider_match_id": "same",
-                            "score": "1-0", "validation_status": "CONFIRMED"})
-                w.writerow({"candidate_id": "c2", "betclic_match_id": "betclic-2",
-                            "provider": "provider_a", "provider_match_id": "same",
-                            "score": "1-0", "validation_status": "CONFIRMED"})
-            with self.assertRaises(RuntimeError):
-                apply(db, registry, root/"export.csv")
-            with sqlite3.connect(db) as conn:
-                # La transaction annule aussi la creation de la table : aucune trace partielle.
-                table = conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name='validated_match_links'"
+                row = conn.execute(
+                    "SELECT home_score, away_score FROM provider_results"
                 ).fetchone()
-                self.assertIsNone(table)
+                tables = {
+                    r[0] for r in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+            self.assertEqual(row, (3, 5))
+            self.assertNotIn("validated_match_links", tables)
+            self.assertFalse(export.exists())
+
+    def test_matching_confirmed_result_is_linked_and_exported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, export = self._fixture(Path(tmp))
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
+            with sqlite3.connect(db) as conn:
+                row = conn.execute(
+                    "SELECT betclic_match_id, home_score, away_score "
+                    "FROM validated_match_links"
+                ).fetchone()
+            self.assertEqual(row, ("betclic-1", 2, 1))
+            self.assertTrue(export.exists())
+            self.assertFalse(export.with_suffix(".csv.tmp").exists())
+
+    def test_reapplying_same_confirmation_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, export = self._fixture(Path(tmp))
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
+            with sqlite3.connect(db) as conn:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM validated_match_links"
+                ).fetchone()[0]
+            self.assertEqual(count, 1)
+
+    def test_one_provider_result_cannot_link_to_two_betclic_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [
+                {
+                    "candidate_id": "candidate-1",
+                    "betclic_match_id": "betclic-1",
+                    "provider": "sportscore",
+                    "provider_match_id": "provider-1",
+                    "score": "2-1",
+                    "validation_status": "CONFIRMED",
+                },
+                {
+                    "candidate_id": "candidate-2",
+                    "betclic_match_id": "betclic-2",
+                    "provider": "sportscore",
+                    "provider_match_id": "provider-1",
+                    "score": "2-1",
+                    "validation_status": "CONFIRMED",
+                },
+            ]
+            db, registry, export = self._fixture(Path(tmp), rows=rows)
+            with self.assertRaisesRegex(RuntimeError, "Conflit de liaison fournisseur"):
+                apply_module.apply(db, registry, export)
+            with sqlite3.connect(db) as conn:
+                table = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name='validated_match_links'"
+                ).fetchone()
+            self.assertIsNone(table)
+            self.assertFalse(export.exists())
+
+
+    def test_committed_database_recovers_csv_after_replace_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, export = self._fixture(Path(tmp))
+            journal = export.with_suffix(export.suffix + ".recovery.json")
+            original_replace = Path.replace
+
+            def fail_csv_replace(source, target):
+                if source.name == export.name + ".tmp" and Path(target) == export:
+                    raise OSError("simulated export interruption")
+                return original_replace(source, target)
+
+            with patch.object(Path, "replace", fail_csv_replace):
+                with self.assertRaisesRegex(OSError, "simulated export interruption"):
+                    apply_module.apply(db, registry, export)
+            self.assertTrue(journal.exists())
+            self.assertFalse(export.exists())
+
+            # Relaunch: the journal is checked against committed link identities,
+            # then the CSV is reconstructed and the journal cleared.
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
+            self.assertTrue(export.exists())
+            self.assertFalse(journal.exists())
+            with export.open(newline="", encoding="utf-8-sig") as stream:
+                self.assertEqual(len(list(csv.DictReader(stream))), 1)
+
+    def test_uncommitted_journal_is_discarded_on_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db, registry, export = self._fixture(root)
+            journal = export.with_suffix(export.suffix + ".recovery.json")
+            journal.write_text(
+                '{"expected":[{"candidate_id":"missing","betclic_match_id":"b",'
+                '"provider":"p","provider_match_id":"x","home_score":1,'
+                '"away_score":0}],"csv_text":"not committed"}',
+                encoding="utf-8",
+            )
+            with sqlite3.connect(db) as conn:
+                self.assertFalse(apply_module._recover_export(conn, export))
+            self.assertFalse(journal.exists())
+            self.assertFalse(export.exists())
+
+    def test_duplicate_candidate_id_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [
+                {
+                    "candidate_id": "duplicate",
+                    "betclic_match_id": "betclic-1",
+                    "provider": "sportscore",
+                    "provider_match_id": "provider-1",
+                    "score": "2-1",
+                    "validation_status": "CONFIRMED",
+                },
+                {
+                    "candidate_id": "duplicate",
+                    "betclic_match_id": "betclic-2",
+                    "provider": "sportscore",
+                    "provider_match_id": "provider-1",
+                    "score": "2-1",
+                    "validation_status": "CONFIRMED",
+                },
+            ]
+            db, registry, export = self._fixture(Path(tmp), rows=rows)
+            with self.assertRaisesRegex(RuntimeError, "candidate_id duplique"):
+                apply_module.apply(db, registry, export)
+            with sqlite3.connect(db) as conn:
+                table = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name='validated_match_links'"
+                ).fetchone()
+            self.assertIsNone(table)
+            self.assertFalse(export.exists())
 
 
 if __name__ == "__main__":
