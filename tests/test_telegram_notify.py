@@ -233,6 +233,75 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(sender.call_count, 2)
         self.assertTrue(sender.call_args.args[0].startswith("REVISION:"))
 
+    def test_only_changed_match_is_resent(self):
+        sender = Mock()
+        second = dict(
+            self.rows[0], match_id="fixture-43",
+            match_name="Beta - Gamma",
+            kickoff_utc="2026-11-25T18:00:00+00:00",
+        )
+        initial = [self.rows[0], second]
+        self._process(initial, sender)
+        changed = [dict(self.rows[0], prediction_1x2="DRAW",
+                        prob_home="0.20", prob_draw="0.60", prob_away="0.20"),
+                   second]
+        result = self._process(changed, sender)
+        self.assertEqual(result["status"], "REVISION_SENT")
+        self.assertEqual(sender.call_count, 2)
+        revised_message = sender.call_args.args[0]
+        self.assertIn("fixture-42", revised_message)
+        self.assertNotIn("fixture-43", revised_message)
+
+    def test_new_match_is_sent_without_repeating_existing_match(self):
+        sender = Mock()
+        self._process(self.rows, sender)
+        second = dict(
+            self.rows[0], match_id="fixture-43",
+            match_name="Beta - Gamma",
+            kickoff_utc="2026-11-25T18:00:00+00:00",
+        )
+        result = self._process([self.rows[0], second], sender)
+        self.assertEqual(result["status"], "NEW_PREDICTIONS_SENT")
+        self.assertEqual(sender.call_count, 2)
+        new_message = sender.call_args.args[0]
+        self.assertIn("fixture-43", new_message)
+        self.assertNotIn("fixture-42", new_message)
+
+    def test_only_changed_market_is_resent_for_same_match(self):
+        sender = Mock()
+        one_x_two = dict(self.rows[0], market_id="1X2")
+        goals = dict(self.rows[0], market_id="OVER_2_5", over_2_5="0.57")
+        self._process([one_x_two, goals], sender)
+        changed_goals = dict(goals, over_2_5="0.61")
+        result = self._process([one_x_two, changed_goals], sender)
+        self.assertEqual(result["status"], "REVISION_SENT")
+        self.assertEqual(sender.call_count, 2)
+        revised_message = sender.call_args.args[0]
+        self.assertIn("OVER_2_5", revised_message)
+        self.assertNotIn("'market_id': '1X2'", revised_message)
+
+    def test_duplicate_match_market_key_fails_closed(self):
+        sender = Mock()
+        duplicate = dict(self.rows[0])
+        with self.assertRaisesRegex(RuntimeError, "même identifiant stable"):
+            self._process([self.rows[0], duplicate], sender)
+        self.assertEqual(sender.call_count, 0)
+
+    def test_empty_run_does_not_reset_a_previously_sent_prediction(self):
+        sender = Mock()
+        self._process(self.rows, sender)
+        from telegram_dedup import process_predictions
+        empty = process_predictions(
+            [], "token", "chat", "https://example.test/run",
+            "todays_sample_predictions.csv",
+            lambda data, url, revision=False: str(data),
+            sender, state_path=self.state_path, commit_to_git=False,
+        )
+        again = self._process(self.rows, sender)
+        self.assertEqual(empty["status"], "NO_VALID_PREDICTIONS")
+        self.assertEqual(again["status"], "UNCHANGED_SKIPPED")
+        self.assertEqual(sender.call_count, 1)
+
     def test_consensus_method_change_sends_revision_even_when_market_status_is_same(self):
         sender = Mock()
         initial = [dict(self.rows[0], market_status="AVAILABLE",
@@ -345,24 +414,28 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(sender.call_count, 1)
 
 
-    def test_persisted_state_contains_only_digest_and_count(self):
+    def test_persisted_state_contains_only_hashed_match_market_digests(self):
         sender = Mock()
         self._process(self.rows, sender)
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         entry = state["sources"]["todays_sample_predictions.csv"]
-        self.assertEqual(state["version"], 2)
-        self.assertEqual(set(entry), {"signature", "match_count", "sent_at_utc"})
+        self.assertEqual(state["version"], 3)
+        self.assertEqual(set(entry), {"predictions", "match_count", "sent_at_utc"})
         self.assertEqual(entry["match_count"], 1)
+        self.assertEqual(len(entry["predictions"]), 1)
+        key_hash, signature = next(iter(entry["predictions"].items()))
+        self.assertEqual(len(key_hash), 64)
+        self.assertEqual(len(signature), 64)
         serialized = json.dumps(state)
         self.assertNotIn("fixture-42", serialized)
         self.assertNotIn("Alpha - Beta", serialized)
         self.assertNotIn("prob_home", serialized)
 
     def test_legacy_state_migrates_without_resending_or_losing_signature(self):
-        from telegram_dedup import canonical_prediction_table, _signature
+        from telegram_dedup import canonical_prediction_table, _legacy_table_signature
 
         canonical = canonical_prediction_table(self.rows)
-        signature = _signature(canonical)
+        signature = _legacy_table_signature(self.rows)
         legacy = {
             "version": 1,
             "sources": {
@@ -380,10 +453,37 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(result["status"], "UNCHANGED_SKIPPED")
         self.assertEqual(sender.call_count, 0)
         migrated = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(migrated["version"], 2)
-        self.assertEqual(migrated["sources"]["todays_sample_predictions.csv"]["signature"], signature)
-        self.assertNotIn("predictions", migrated["sources"]["todays_sample_predictions.csv"])
+        entry = migrated["sources"]["todays_sample_predictions.csv"]
+        self.assertEqual(migrated["version"], 3)
+        self.assertEqual(len(entry["predictions"]), 1)
+        self.assertNotIn("legacy_signature", entry)
         self.assertNotIn("fixture-42", json.dumps(migrated))
+
+    def test_v2_table_signature_migrates_without_duplicate_notification(self):
+        from telegram_dedup import _legacy_table_signature
+
+        signature = _legacy_table_signature(self.rows)
+        legacy = {
+            "version": 2,
+            "sources": {
+                "todays_sample_predictions.csv": {
+                    "signature": signature,
+                    "match_count": 1,
+                    "sent_at_utc": "2026-11-24T18:00:00+00:00",
+                }
+            },
+            "pending": {},
+        }
+        self.state_path.write_text(json.dumps(legacy), encoding="utf-8")
+        sender = Mock()
+        result = self._process(self.rows, sender)
+        self.assertEqual(result["status"], "UNCHANGED_SKIPPED")
+        self.assertEqual(sender.call_count, 0)
+        migrated = json.loads(self.state_path.read_text(encoding="utf-8"))
+        entry = migrated["sources"]["todays_sample_predictions.csv"]
+        self.assertEqual(migrated["version"], 3)
+        self.assertEqual(len(entry["predictions"]), 1)
+        self.assertNotIn("legacy_signature", entry)
 
     def test_partial_message_failure_retries_only_unsent_parts(self):
         from telegram_dedup import process_predictions
