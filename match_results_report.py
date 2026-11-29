@@ -1,5 +1,6 @@
 """Rapprochement candidat Betclic / Football-Data, sans liaison automatique."""
 import csv
+from collections import Counter
 import re
 import sqlite3
 import unicodedata
@@ -343,6 +344,7 @@ def main():
     print("Lignes candidates :", len(candidates))
     print("A examiner :", len(review))
     print("Sans candidat :", len(unmatched))
+    print("REPARTITION DES CAUSES (sans noms de matchs) :", dict(sorted(Counter(row["diagnostic_reason"] for row in unmatched).items())))
     print("Non evaluables / ID absent :", len(non_evaluable))
     print("Identifiants Betclic absents :", sum(1 for b in betclic if not b["match_id"]))
     print("Rapports CSV :", OUT)
