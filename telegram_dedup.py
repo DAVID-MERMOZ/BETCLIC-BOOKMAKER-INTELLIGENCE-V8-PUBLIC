@@ -256,7 +256,7 @@ def load_state(path=STATE_PATH):
             "row_signatures": row_signatures,
             "sent_parts": sorted(set(sent_parts)),
             "total_parts": total_parts,
-            "revision": bool(entry.get("revision", False)),
+            "revision": (bool(entry["revision"]) if "revision" in entry else None),
             "legacy": legacy,
         }
 
@@ -380,9 +380,11 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
             )
         changed_entries = entries
         updates = {entry["key_hash"]: entry["signature"] for entry in entries}
-        revision = bool(pending.get(
-            "revision", bool(previous and previous.get("legacy_signature"))
-        ))
+        revision = pending.get("revision")
+        if revision is None:
+            revision = bool(previous and (
+                previous.get("legacy_signature") or previous.get("predictions")
+            ))
         messages = message_builder(
             [entry["row"] for entry in changed_entries],
             run_url, revision=revision,
