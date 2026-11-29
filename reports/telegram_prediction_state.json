@@ -1,5 +1,11 @@
 {
-  "pending": {},
+  "pending": {
+    "todays_sample_predictions.csv": {
+      "sent_parts": [],
+      "signature": "a59ee8e126d19904c90acc02538a64792de7e6cd1ee6bf7379628d323510c9a5",
+      "total_parts": 3
+    }
+  },
   "sources": {
     "todays_sample_predictions.csv": {
       "match_count": 10,
