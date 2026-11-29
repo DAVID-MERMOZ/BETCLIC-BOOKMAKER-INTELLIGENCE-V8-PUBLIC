@@ -222,6 +222,8 @@ jobs:
 
       - name: Generer le rapport de rapprochement (lecture seule)
         run: python match_results_report.py
+      - name: Produire le resume de rapprochement agrege (sans noms ni identifiants)
+        run: python reconciliation_summary.py
 
       - name: Generer le registre de validation humaine localement (non publie)
         env:
@@ -236,6 +238,7 @@ jobs:
           path: |
             reports/prediction_feedback_status.csv
             reports/prediction_history_evaluation.csv
+            reports/reconciliation_summary.json
           if-no-files-found: warn
           retention-days: 30
 
