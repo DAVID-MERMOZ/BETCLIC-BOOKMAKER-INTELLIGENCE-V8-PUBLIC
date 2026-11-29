@@ -100,7 +100,7 @@ MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum math
 
 
 # Conservative exact-token expansions for common provider abbreviations.
-TEAM_TOKEN_ALIASES = {"utd": "united", "ath": "athletic", "dep": "deportivo"}
+TEAM_TOKEN_ALIASES = {"utd": "united", "ath": "athletic"}
 
 
 def _normalized_tokens(value):
