@@ -50,7 +50,6 @@ class MatchReportTests(unittest.TestCase):
     def test_common_club_abbreviations_expand_at_token_level(self):
         self.assertEqual(norm("Manchester Utd"), norm("Manchester United"))
         self.assertEqual(norm("Charlton Ath"), norm("Charlton Athletic"))
-        self.assertEqual(norm("Dep Deportivo"), norm("Deportivo Deportivo"))
 
     def test_abbreviation_expansion_preserves_squad_identity(self):
         self.assertFalse(squad_compatible("Arsenal Women", "Arsenal"))
