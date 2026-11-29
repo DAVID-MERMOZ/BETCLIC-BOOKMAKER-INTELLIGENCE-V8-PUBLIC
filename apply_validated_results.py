@@ -7,8 +7,6 @@ from pathlib import Path
 DB = Path("data/betclic_history.db")
 REGISTRY = Path("reports/match_validation_registry.csv")
 EXPORT = Path("reports/validated_match_results.csv")
-SEATTLE_PROVIDER_ID = "vjxm8ghk4ellr6o"
-SEATTLE_PROVIDER = "sportscore"
 
 
 def _create_validation_table(conn):
@@ -56,27 +54,7 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
     inserted_links = 0
     with sqlite3.connect(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS provider_result_corrections (
-                provider TEXT NOT NULL,
-                provider_match_id TEXT NOT NULL,
-                original_home_score INTEGER,
-                original_away_score INTEGER,
-                corrected_home_score INTEGER NOT NULL,
-                corrected_away_score INTEGER NOT NULL,
-                reason TEXT NOT NULL,
-                source_reference TEXT NOT NULL,
-                corrected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (provider, provider_match_id)
-            )
-        """)
         _create_validation_table(conn)
-
-        seattle = [r for r in confirmed if
-                   r.get("provider") == SEATTLE_PROVIDER and
-                   r.get("provider_match_id") == SEATTLE_PROVIDER_ID]
-        if seattle and any(r.get("score") != "1-1" for r in seattle):
-            raise RuntimeError("Validation Seattle incoherente : le score confirme doit etre 1-1.")
 
         # Vérifier toutes les lignes et les identifiants avant toute écriture.
         seen_candidates = set()
@@ -94,47 +72,11 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
             if score_row is None:
                 raise RuntimeError(f"Resultat fournisseur absent pour {r['provider']}:{r['provider_match_id']}")
             actual = f"{score_row[0]}-{score_row[1]}"
-            seattle_exception = (
-                r["provider"] == SEATTLE_PROVIDER and
-                r["provider_match_id"] == SEATTLE_PROVIDER_ID and
-                r["score"] == "1-1" and actual == "3-5"
-            )
-            if actual != r["score"] and not seattle_exception:
+            if actual != r["score"]:
                 raise RuntimeError(
                     f"Incoherence {r.get('betclic_match', r['betclic_match_id'])}: "
                     f"registre={r['score']}, DB={actual}"
                 )
-
-        # Correction spéciale seulement après confirmation humaine.
-        if seattle:
-            row = conn.execute("""
-                SELECT home_score, away_score, score_json FROM provider_results
-                WHERE provider=? AND provider_match_id=?
-            """, (SEATTLE_PROVIDER, SEATTLE_PROVIDER_ID)).fetchone()
-            old_home, old_away, raw_json = row
-            if (old_home, old_away) == (3, 5):
-                conn.execute("""
-                    INSERT OR IGNORE INTO provider_result_corrections (
-                        provider, provider_match_id, original_home_score,
-                        original_away_score, corrected_home_score,
-                        corrected_away_score, reason, source_reference
-                    ) VALUES (?, ?, ?, ?, 1, 1, ?, ?)
-                """, (SEATTLE_PROVIDER, SEATTLE_PROVIDER_ID, old_home, old_away,
-                      "Score fournisseur 3-5 incompatible avec le score confirme 1-1; penalties 2-4 conservees separement.",
-                      "MLSsoccer.com; Associated Press; Sky Sports"))
-                conn.execute("""
-                    UPDATE provider_results SET home_score=1, away_score=1, score_json=?
-                    WHERE provider=? AND provider_match_id=?
-                """, (json.dumps({
-                    "source_payload_preserved": raw_json,
-                    "correction": {
-                        "regulation_and_extra_time": "1-1",
-                        "penalties": "2-4",
-                        "reason": "Score normalise; tirs au but conserves separement."
-                    }
-                }, ensure_ascii=False, sort_keys=True), SEATTLE_PROVIDER, SEATTLE_PROVIDER_ID))
-            elif (old_home, old_away) != (1, 1):
-                raise RuntimeError(f"Score Seattle inattendu: {old_home}-{old_away}; correction refusee.")
 
         # Insérer des liens audités. Un fournisseur ne peut pointer que vers un match Betclic.
         for r in confirmed:
@@ -180,16 +122,25 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
             exported.append({**{k: r.get(k, "") for k in output_fields},
                              "home_score": home_score, "away_score": away_score, "score": score})
 
-        conn.commit()
+        # Préparer l'export avant le commit : une erreur d'écriture annule
+        # ainsi la transaction SQLite au lieu de laisser une DB modifiée sans CSV.
+        export_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_export = export_path.with_suffix(export_path.suffix + ".tmp")
+        try:
+            with temp_export.open("w", newline="", encoding="utf-8-sig") as f:
+                writer = csv.DictWriter(f, fieldnames=output_fields)
+                writer.writeheader()
+                writer.writerows(exported)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            if temp_export.exists():
+                temp_export.unlink()
+            raise
 
-    export_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_export = export_path.with_suffix(export_path.suffix + ".tmp")
-    with temp_export.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=output_fields)
-        writer.writeheader()
-        writer.writerows(exported)
+    # Le remplacement atomique du CSV intervient après le commit SQLite.
+    # Si le remplacement échoue, le .tmp reste disponible pour récupération manuelle.
     temp_export.replace(export_path)
-    print(f"CORRECTIONS SEATTLE : {1 if seattle else 0} (uniquement si CONFIRMED)")
     print(f"LIENS VALIDES AJOUTES : {inserted_links}")
     print(f"LIENS VALIDES TOTAL : {len(exported)}")
     print(f"RESULTATS VALIDES EXPORTES : {len(exported)}")
