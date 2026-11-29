@@ -3,7 +3,8 @@
     "todays_sample_predictions.csv": {
       "sent_parts": [
         0,
-        1
+        1,
+        2
       ],
       "signature": "c986aa9bdce8c528134f8d1972207d04e8d4466368280e504371161e9894034a",
       "total_parts": 4
