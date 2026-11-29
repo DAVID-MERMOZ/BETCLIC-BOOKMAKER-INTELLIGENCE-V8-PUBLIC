@@ -68,7 +68,7 @@ def _recover_export(conn, export_path):
         if committed:
             export_path.parent.mkdir(parents=True, exist_ok=True)
             temp = export_path.with_suffix(export_path.suffix + ".recovery.tmp")
-            with temp.open("w", newline="", encoding="utf-8") as stream:
+            with temp.open("w", newline="", encoding="utf-8-sig") as stream:
                 stream.write(csv_text)
                 stream.flush()
                 import os
