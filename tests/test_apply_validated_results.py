@@ -2,6 +2,7 @@ import csv
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import apply_validated_results as apply_module
@@ -118,6 +119,48 @@ class ApplyValidatedResultsTests(unittest.TestCase):
                     "AND name='validated_match_links'"
                 ).fetchone()
             self.assertIsNone(table)
+            self.assertFalse(export.exists())
+
+
+    def test_committed_database_recovers_csv_after_replace_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, export = self._fixture(Path(tmp))
+            journal = export.with_suffix(export.suffix + ".recovery.json")
+            original_replace = Path.replace
+
+            def fail_csv_replace(source, target):
+                if source.name == export.name + ".tmp" and Path(target) == export:
+                    raise OSError("simulated export interruption")
+                return original_replace(source, target)
+
+            with patch.object(Path, "replace", fail_csv_replace):
+                with self.assertRaisesRegex(OSError, "simulated export interruption"):
+                    apply_module.apply(db, registry, export)
+            self.assertTrue(journal.exists())
+            self.assertFalse(export.exists())
+
+            # Relaunch: the journal is checked against committed link identities,
+            # then the CSV is reconstructed and the journal cleared.
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
+            self.assertTrue(export.exists())
+            self.assertFalse(journal.exists())
+            with export.open(newline="", encoding="utf-8-sig") as stream:
+                self.assertEqual(len(list(csv.DictReader(stream))), 1)
+
+    def test_uncommitted_journal_is_discarded_on_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db, registry, export = self._fixture(root)
+            journal = export.with_suffix(export.suffix + ".recovery.json")
+            journal.write_text(
+                '{"expected":[{"candidate_id":"missing","betclic_match_id":"b",'
+                '"provider":"p","provider_match_id":"x","home_score":1,'
+                '"away_score":0}],"csv_text":"not committed"}',
+                encoding="utf-8",
+            )
+            with sqlite3.connect(db) as conn:
+                self.assertFalse(apply_module._recover_export(conn, export))
+            self.assertFalse(journal.exists())
             self.assertFalse(export.exists())
 
     def test_duplicate_candidate_id_is_rejected(self):
