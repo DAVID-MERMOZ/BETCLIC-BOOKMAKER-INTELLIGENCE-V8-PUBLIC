@@ -37,12 +37,61 @@ def _create_validation_table(conn):
     """)
 
 
+
+def _recover_export(conn, export_path):
+    """Recover a committed SQLite/CSV export from a durable sidecar journal."""
+    journal_path = export_path.with_suffix(export_path.suffix + ".recovery.json")
+    if not journal_path.exists():
+        return False
+    try:
+        journal = json.loads(journal_path.read_text(encoding="utf-8"))
+        expected = journal["expected"]
+        csv_text = journal["csv_text"]
+        if not isinstance(expected, list) or not isinstance(csv_text, str):
+            raise ValueError("Journal invalide")
+        table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='validated_match_links'"
+        ).fetchone()
+        committed = table is not None
+        for item in expected:
+            row = conn.execute("""
+                SELECT betclic_match_id, provider, provider_match_id, home_score, away_score
+                FROM validated_match_links WHERE candidate_id=?
+            """, (item["candidate_id"],)).fetchone() if committed else None
+            identity = (
+                item["betclic_match_id"], item["provider"], item["provider_match_id"],
+                item["home_score"], item["away_score"]
+            )
+            if row is None or tuple(row) != identity:
+                committed = False
+                break
+        if committed:
+            export_path.parent.mkdir(parents=True, exist_ok=True)
+            temp = export_path.with_suffix(export_path.suffix + ".recovery.tmp")
+            with temp.open("w", newline="", encoding="utf-8") as stream:
+                stream.write(csv_text)
+                stream.flush()
+                import os
+                os.fsync(stream.fileno())
+            temp.replace(export_path)
+        # If DB transaction never committed, discard its uncommitted journal.
+        journal_path.unlink()
+        stale_temp = export_path.with_suffix(export_path.suffix + ".tmp")
+        if stale_temp.exists():
+            stale_temp.unlink()
+        return committed
+    except Exception as exc:
+        raise RuntimeError(f"Recovery export interrompue; journal conservé: {exc}") from exc
+
 def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
     with registry_path.open(newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     confirmed = [r for r in rows if r.get("validation_status") == "CONFIRMED"]
     if not confirmed:
         raise ValueError("Aucune correspondance confirmee dans le registre.")
+
+    with sqlite3.connect(db_path) as recovery_conn:
+        _recover_export(recovery_conn, export_path)
 
     output_fields = [
         "candidate_id", "betclic_match_id", "betclic_match", "betclic_date",
@@ -122,25 +171,50 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
             exported.append({**{k: r.get(k, "") for k in output_fields},
                              "home_score": home_score, "away_score": away_score, "score": score})
 
-        # Préparer l'export avant le commit : une erreur d'écriture annule
-        # ainsi la transaction SQLite au lieu de laisser une DB modifiée sans CSV.
+        # Ecrire et synchroniser le CSV temporaire avant de journaliser.
         export_path.parent.mkdir(parents=True, exist_ok=True)
         temp_export = export_path.with_suffix(export_path.suffix + ".tmp")
+        journal_path = export_path.with_suffix(export_path.suffix + ".recovery.json")
         try:
             with temp_export.open("w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.DictWriter(f, fieldnames=output_fields)
                 writer.writeheader()
                 writer.writerows(exported)
+                f.flush()
+                import os
+                os.fsync(f.fileno())
+            csv_text = temp_export.read_text(encoding="utf-8-sig")
+            expected = [{
+                "candidate_id": r["candidate_id"],
+                "betclic_match_id": r["betclic_match_id"],
+                "provider": r["provider"],
+                "provider_match_id": r["provider_match_id"],
+                "home_score": int(e["home_score"]),
+                "away_score": int(e["away_score"]),
+            } for r, e in zip(confirmed, exported)]
+            journal = {"expected": expected, "csv_text": csv_text}
+            journal_tmp = journal_path.with_suffix(journal_path.suffix + ".tmp")
+            with journal_tmp.open("w", encoding="utf-8") as f:
+                json.dump(journal, f, ensure_ascii=False, sort_keys=True)
+                f.flush()
+                os.fsync(f.fileno())
+            journal_tmp.replace(journal_path)
             conn.commit()
         except Exception:
             conn.rollback()
             if temp_export.exists():
                 temp_export.unlink()
+            journal_tmp = journal_path.with_suffix(journal_path.suffix + ".tmp")
+            if journal_tmp.exists():
+                journal_tmp.unlink()
+            # Keep a published journal: commit status may be uncertain.
+            if not journal_path.exists() and temp_export.exists():
+                temp_export.unlink()
             raise
 
-    # Le remplacement atomique du CSV intervient après le commit SQLite.
-    # Si le remplacement échoue, le .tmp reste disponible pour récupération manuelle.
+    # Commit terminé; le journal permet de reconstruire le CSV si replace échoue.
     temp_export.replace(export_path)
+    journal_path.unlink()
     print(f"LIENS VALIDES AJOUTES : {inserted_links}")
     print(f"LIENS VALIDES TOTAL : {len(exported)}")
     print(f"RESULTATS VALIDES EXPORTES : {len(exported)}")
