@@ -90,6 +90,9 @@ TEAM_ALIASES = {
     "unam pumas": "pumas unam",
     "monterrey": "rayados de monterrey",
     "pumas u n a m": "pumas unam",
+    # Noms historiques K League : alias exacts, sans correspondance partielle.
+    "bucheon": "bucheon 1995",
+    "jeju united": "jeju sk",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
