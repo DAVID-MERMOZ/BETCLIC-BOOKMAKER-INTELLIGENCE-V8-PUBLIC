@@ -90,7 +90,7 @@ TEAM_ALIASES = {
     "unam pumas": "pumas unam",
     "monterrey": "rayados de monterrey",
     "pumas u n a m": "pumas unam",
-    # Noms historiques K League : alias exacts, sans correspondance partielle.
+    # Alias exacts K League : les libelles courts sont ramenes au nom canonique.
     "bucheon": "bucheon 1995",
     "jeju united": "jeju sk",
 }
