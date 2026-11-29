@@ -3,11 +3,14 @@ name: BETCLIC V8.1 - Historical prediction backfill
 on:
   workflow_dispatch:
     inputs:
-      confirm_import:
-        description: "Import validated historical predictions into the private database"
+      operation:
+        description: "Choose DRY_RUN to inspect only, or APPLY to write the private database"
         required: true
-        type: boolean
-        default: false
+        type: choice
+        options:
+          - dry_run
+          - apply
+        default: dry_run
 
 permissions:
   contents: read
@@ -59,21 +62,26 @@ jobs:
           db.close()
           PY
 
+      - name: Report selected operation
+        run: |
+          set -euo pipefail
+          echo "BACKFILL_REQUESTED_OPERATION=${{ inputs.operation }}"
+
       - name: Dry-run historical artifact recovery
-        if: ${{ inputs.confirm_import != true }}
+        if: ${{ inputs.operation == 'dry_run' }}
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: python backfill_prediction_history.py
 
       - name: Import validated pre-match history
-        if: ${{ inputs.confirm_import == true }}
+        if: ${{ inputs.operation == 'apply' }}
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
           BETCLIC_BACKFILL_APPROVED: "YES"
         run: python backfill_prediction_history.py --apply
 
       - name: Publish updated private database snapshot
-        if: ${{ inputs.confirm_import == true && success() }}
+        if: ${{ inputs.operation == 'apply' && success() }}
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
