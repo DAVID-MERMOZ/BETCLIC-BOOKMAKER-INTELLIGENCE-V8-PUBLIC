@@ -69,7 +69,7 @@ def main():
     }
     output = REPORTS / "reconciliation_summary.json"
     output.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print("Résumé de rapprochement agrégé créé :", output)
