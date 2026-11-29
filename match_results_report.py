@@ -99,12 +99,16 @@ MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
 
 
+# Conservative exact-token expansions for common provider abbreviations.
+TEAM_TOKEN_ALIASES = {"utd": "united", "ath": "athletic"}
+
+
 def _normalized_tokens(value):
     value = unicodedata.normalize("NFKD", value or "")
     value = "".join(c for c in value if not unicodedata.combining(c))
     value = value.lower().replace("&", " and ")
     value = re.sub(r"[^a-z0-9]+", " ", value)
-    return value.split()
+    return [TEAM_TOKEN_ALIASES.get(token, token) for token in value.split()]
 
 
 def norm(value):
