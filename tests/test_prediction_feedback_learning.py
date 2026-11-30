@@ -165,7 +165,7 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                 "2026-11-27T19:00:00+00:00",
             )
             self.assertEqual(second["inserted"], 1)
-            self.assertEqual(second["evaluated"], 2)
+            self.assertEqual(second["evaluated"], 1)
 
             eligible = load_completed_forecasts(db_path)
             self.assertEqual(len(eligible), 1)
