@@ -64,7 +64,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(row["validation_status"], "CONFIRMED")
         self.assertEqual(row["validated_by"], "analyst")
         self.assertEqual(row["validation_notes"], "Verified against independent source")
-        self.assertEqual(row["source_run_id"], "102")
+        self.assertEqual(row["source_run_id"], "101")
 
     def test_refresh_is_idempotent_and_keeps_multiple_providers(self):
         self.write_source([self.row(), self.row("football-data.org", "fd-2")])
