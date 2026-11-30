@@ -13,6 +13,8 @@ on:
           - reconcile_dry_run
           - reconcile
           - audit_dry_run
+          - selected_reconcile_dry_run
+          - selected_reconcile
         default: dry_run
 
 permissions:
@@ -106,8 +108,18 @@ jobs:
           BETCLIC_RECONCILIATION_APPROVED: "YES"
         run: python reconcile_prediction_history.py --apply
 
+      - name: Preview selected audit #19 reconciliation (read-only)
+        if: ${{ inputs.operation == 'selected_reconcile_dry_run' }}
+        run: python reconcile_selected_historical.py
+
+      - name: Reconcile only the five allowlisted audit #19 matches
+        if: ${{ inputs.operation == 'selected_reconcile' }}
+        env:
+          BETCLIC_SELECTED_RECONCILIATION_APPROVED: "YES"
+        run: python reconcile_selected_historical.py --apply
+
       - name: Publish updated private database snapshot
-        if: ${{ (inputs.operation == 'apply' || inputs.operation == 'reconcile') && success() }}
+        if: ${{ (inputs.operation == 'apply' || inputs.operation == 'reconcile' || inputs.operation == 'selected_reconcile') && success() }}
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
