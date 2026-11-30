@@ -42,6 +42,32 @@ class PublicDataSafetyTests(unittest.TestCase):
             "name: betclic-model-and-reports-", 1
         )[1].split("if-no-files-found", 1)[0])
 
+    def test_public_human_validation_registry_is_not_tracked(self):
+        import subprocess
+
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch",
+             "reports/match_validation_registry.csv"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertEqual(
+            tracked.returncode, 1,
+            "The human validation registry must never be tracked in the public repository.",
+        )
+
+        ignore_lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("/reports/*", ignore_lines)
+        self.assertNotIn("!/reports/match_validation_registry.csv", ignore_lines)
+
+        workflow = (ROOT / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
+        restore = workflow.index("name: Restaurer le registre prive de validation humaine")
+        build = workflow.index("name: Construire et synchroniser les candidats de validation")
+        self.assertLess(restore, build)
+        self.assertIn(
+            "cp /tmp/betclic-private-validation/reports/match_validation_registry.csv reports/match_validation_registry.csv",
+            workflow,
+        )
+
     def test_public_telegram_state_has_only_hashed_prediction_references(self):
         state = json.loads(
             (ROOT / "reports" / "telegram_prediction_state.json").read_text(encoding="utf-8")
