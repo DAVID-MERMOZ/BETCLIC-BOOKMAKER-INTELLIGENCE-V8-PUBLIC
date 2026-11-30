@@ -86,7 +86,7 @@ def reconcile_selected(db_path=DB_PATH, apply=False):
             pr = provider_rows[0]
             if (str(pr["status"]).upper() != "FINISHED" or pr["home_score"] is None or pr["away_score"] is None):
                 raise RuntimeError(f"{archive_id}: provider result is not a completed scored fixture")
-            if _norm_team(pr["home_team"]) != _norm_team(expected["home"]) or _norm_team(pr["away_team"]) != _norm_team(expected["away"]):
+            if not _same_fixture(f'{pr["home_team"]} - {pr["away_team"]}', expected):
                 raise RuntimeError(f"{archive_id}: provider teams mismatch")
             provider_date = parse_date(pr["utc_date"])
             if not provider_date or abs((provider_date-expected_date).total_seconds()) > 60:
