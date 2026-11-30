@@ -467,7 +467,10 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     print("Couverture des classes :", dict(counts))
     print("Validation croisee :", evaluation_status or "non executee")
     print("Statut du modele :", pilot_status)
-    feedback = load_and_fit(Path('data/betclic_prediction_learning.db'))
+    # Les résultats confirmés restent dans la base privée restaurée par le workflow.
+    # L'archive publique est volontairement purgée de tout résultat et ne peut donc
+    # pas servir de source d'apprentissage supervisé.
+    feedback = load_and_fit(Path('data/betclic_history.db'))
     upcoming, rejected = build_upcoming_dataset(db_path)
     history_for_goals = load_history_from_db(db_path)
     predictions = []
