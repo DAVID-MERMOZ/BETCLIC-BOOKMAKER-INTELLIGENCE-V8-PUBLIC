@@ -12,6 +12,7 @@ on:
           - apply
           - reconcile_dry_run
           - reconcile
+          - audit_dry_run
         default: dry_run
 
 permissions:
@@ -29,7 +30,7 @@ jobs:
       - name: Checkout main
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -85,6 +86,19 @@ jobs:
       - name: Preview prediction reconciliation (read-only)
         if: ${{ inputs.operation == 'reconcile_dry_run' }}
         run: python reconcile_prediction_history.py
+
+      - name: Audit archived matches against canonical and provider results (read-only)
+        if: ${{ inputs.operation == 'audit_dry_run' }}
+        run: python audit_historical_recovery.py
+
+      - name: Upload historical recovery audit reports
+        if: ${{ inputs.operation == 'audit_dry_run' && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-recovery-audit
+          path: reports/historical_recovery_audit/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Reconcile imported predictions with confirmed scores
         if: ${{ inputs.operation == 'reconcile' }}
