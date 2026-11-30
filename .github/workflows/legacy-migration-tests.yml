@@ -1,6 +1,13 @@
 name: Isolated legacy prediction history tests
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "prediction_history.py"
+      - "tests/test_prediction_history.py"
+      - ".github/workflows/legacy-migration-tests.yml"
   push:
     branches:
       - fix/initialize-private-feedback-schema-before-training
