@@ -81,12 +81,6 @@ def reconcile(db_path=DB_PATH, apply=False):
     fixture_bridge_links = 0
     ambiguous_confirmed_links = 0
     unmatched_confirmed_links = 0
-    confirmed_id_scores = {}
-    for row in confirmed_rows:
-        link_id = str(row["betclic_match_id"])
-        score = (int(row["home_score"]), int(row["away_score"]))
-        confirmed_id_scores.setdefault(link_id, set()).add(score)
-
     for row in confirmed_rows:
         link_id = str(row["betclic_match_id"])
         score = (int(row["home_score"]), int(row["away_score"]))
