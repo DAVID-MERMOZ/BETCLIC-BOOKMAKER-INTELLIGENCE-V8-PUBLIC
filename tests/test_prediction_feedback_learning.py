@@ -167,6 +167,18 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
             self.assertEqual(second["inserted"], 1)
             self.assertEqual(second["evaluated"], 1)
 
+            # The post-kickoff snapshot must remain unevaluated.
+            with sqlite3.connect(db_path) as conn:
+                snapshots = conn.execute("""
+                    SELECT generated_at_utc, actual_outcome
+                    FROM prediction_history
+                    ORDER BY generated_at_utc
+                """).fetchall()
+            self.assertEqual(snapshots, [
+                ("2026-11-27T16:00:00+00:00", "HOME"),
+                ("2026-11-27T19:00:00+00:00", None),
+            ])
+
             eligible = load_completed_forecasts(db_path)
             self.assertEqual(len(eligible), 1)
             self.assertEqual(eligible[0]["match_id"], "betclic-42")
