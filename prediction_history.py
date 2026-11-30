@@ -154,6 +154,9 @@ def persist_predictions(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                     actual_over_1_5=?, actual_over_2_5=?, actual_over_3_5=?,
                     actual_btts_yes=?, evaluated_at_utc=?
                 WHERE match_id=? AND actual_outcome IS NULL
+                  AND julianday(generated_at_utc) IS NOT NULL
+                  AND julianday(kickoff_utc) IS NOT NULL
+                  AND julianday(generated_at_utc) < julianday(kickoff_utc)
             """, (outcome, home_score, away_score,
                   int(home_score + away_score >= 2),
                   int(home_score + away_score >= 3),
