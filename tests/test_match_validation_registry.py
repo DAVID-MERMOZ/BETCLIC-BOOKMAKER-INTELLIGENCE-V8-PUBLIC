@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from match_validation_registry import build_registry, candidate_id
+from apply_validated_results import apply
 
 
 class RegistryTests(unittest.TestCase):
@@ -79,6 +80,31 @@ class RegistryTests(unittest.TestCase):
         self.write_source([])
         build_registry(self.source, self.registry, "2")
         self.assertEqual(len(self.read_registry()), 1)
+
+
+    def test_empty_pending_registry_is_a_safe_noop(self):
+        import sqlite3
+        from apply_validated_results import apply
+        db = self.root / "history.db"
+        export = self.root / "validated.csv"
+        with sqlite3.connect(db) as conn:
+            conn.execute("""
+                CREATE TABLE provider_results (
+                    provider TEXT, provider_match_id TEXT,
+                    home_score INTEGER, away_score INTEGER
+                )
+            """)
+        with self.registry.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=["candidate_id", "validation_status"])
+            writer.writeheader()
+            writer.writerow({"candidate_id": "candidate-1", "validation_status": "PENDING"})
+        self.assertEqual(apply(db, self.registry, export), 0)
+        self.assertFalse(export.exists())
+        with sqlite3.connect(db) as conn:
+            self.assertIsNone(conn.execute("""
+                SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='validated_match_links'
+            """).fetchone())
 
     def test_candidate_id_is_stable(self):
         self.assertEqual(candidate_id(self.row()), candidate_id(self.row()))
