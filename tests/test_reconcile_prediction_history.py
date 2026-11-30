@@ -84,6 +84,32 @@ class PredictionReconciliationTests(unittest.TestCase):
                 "SELECT actual_outcome FROM prediction_history"
             ).fetchone()[0])
 
+    def test_existing_but_mismatched_id_is_checked_against_fixture_metadata(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_date TEXT")
+            conn.execute(
+                "INSERT INTO matches VALUES ('canonical-other','Liverpool - Man City',"
+                "'2026-11-27T20:00:00Z','football')"
+            )
+            conn.execute("DELETE FROM validated_match_links")
+            conn.execute("""
+                INSERT INTO validated_match_links
+                    (betclic_match_id, home_score, away_score, validation_status,
+                     betclic_match, betclic_date)
+                VALUES ('canonical-other', 2, 1, 'CONFIRMED',
+                        'Arsenal - Chelsea', '2026-11-27T20:00:00Z')
+            """)
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["confirmed_links_matched_by_id"], 0)
+        self.assertEqual(result["confirmed_links_bridged_by_unique_fixture"], 1)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 1)
+        self.assertEqual(result["rows_would_be_or_were_evaluated"], 1)
+        with sqlite3.connect(self.db) as conn:
+            self.assertIsNone(conn.execute(
+                "SELECT actual_outcome FROM prediction_history"
+            ).fetchone()[0])
+
     def test_conflicting_legacy_scores_for_same_fixture_are_excluded(self):
         with sqlite3.connect(self.db) as conn:
             conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
