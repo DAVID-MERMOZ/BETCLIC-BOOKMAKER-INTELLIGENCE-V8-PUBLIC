@@ -62,6 +62,10 @@ class ConfirmedPredictionOverlapAuditTests(unittest.TestCase):
             result = build_audit(conn)
         self.assertEqual(result["conflicting_score_match_ids"], 1)
         self.assertEqual(result["confirmed_match_ids"], 1)
+        self.assertEqual(result["non_conflicting_confirmed_match_ids"], 0)
+        self.assertEqual(result["prediction_snapshots_on_confirmed_ids"], 0)
+        self.assertEqual(result["confirmed_match_ids_with_prediction"], 0)
+        self.assertEqual(result["confirmed_ids_without_prediction"], 0)
         self.assertEqual(result["audit_status"], "OK")
 
     def test_missing_tables_are_reported_as_unavailable_not_zero(self):
@@ -70,6 +74,7 @@ class ConfirmedPredictionOverlapAuditTests(unittest.TestCase):
         self.assertEqual(result["audit_status"], "TABLES_MISSING")
         self.assertIsNone(result["confirmed_link_rows"])
         self.assertIsNone(result["confirmed_match_ids"])
+        self.assertIsNone(result["non_conflicting_confirmed_match_ids"])
         self.assertIsNone(result["prediction_snapshots_on_confirmed_ids"])
 
     def test_missing_prediction_table_is_reported_as_unavailable(self):
