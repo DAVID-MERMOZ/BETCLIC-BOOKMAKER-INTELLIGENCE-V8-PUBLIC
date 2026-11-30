@@ -1,0 +1,34 @@
+name: Isolated legacy prediction history tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "prediction_history.py"
+      - "tests/test_prediction_history.py"
+      - ".github/workflows/legacy-migration-tests.yml"
+  push:
+    branches:
+      - fix/initialize-private-feedback-schema-before-training
+    paths:
+      - "prediction_history.py"
+      - "tests/test_prediction_history.py"
+      - ".github/workflows/legacy-migration-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  legacy-migration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated SQLite history tests
+        run: python -m unittest discover -s tests -p "test_prediction_history.py" -v

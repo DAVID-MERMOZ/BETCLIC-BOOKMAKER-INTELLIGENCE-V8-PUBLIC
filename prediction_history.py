@@ -51,19 +51,55 @@ def ensure_schema(conn):
             UNIQUE(workflow_run_id, match_id)
         )
     """)
-    # Migration additive pour les bases persistantes déjà créées.
+    # Refuser proprement une migration si l'historique contient déjà des
+    # doublons de clé : ne supprimer ni fusionner aucune ligne automatiquement.
+    duplicates = conn.execute("""
+        SELECT workflow_run_id, match_id, COUNT(*)
+        FROM prediction_history
+        GROUP BY workflow_run_id, match_id
+        HAVING COUNT(*) > 1
+        LIMIT 1
+    """).fetchone()
+    if duplicates:
+        raise RuntimeError(
+            "Migration prediction_history bloquee : doublon existant pour "
+            f"workflow_run_id={duplicates[0]!r}, match_id={duplicates[1]!r}. "
+            "Aucune ligne n'a ete supprimee; resoudre le doublon apres sauvegarde."
+        )
+
+    # Migration additive : couvrir toutes les colonnes utilisées par
+    # persist_predictions(), pas seulement les champs du modèle de buts.
     existing = {row[1] for row in conn.execute("PRAGMA table_info(prediction_history)")}
     additions = {
-        "goal_model_status": "TEXT", "lambda_home": "REAL", "lambda_away": "REAL",
-        "over_1_5": "REAL", "under_1_5": "REAL", "over_2_5": "REAL",
-        "under_2_5": "REAL", "over_3_5": "REAL", "under_3_5": "REAL",
+        "history_quality": "TEXT",
+        "market_status": "TEXT",
+        "market_snapshot_utc": "TEXT",
+        "market_prob_home": "REAL",
+        "market_prob_draw": "REAL",
+        "market_prob_away": "REAL",
+        "action_status": "TEXT",
+        "goal_model_status": "TEXT",
+        "lambda_home": "REAL",
+        "lambda_away": "REAL",
+        "over_1_5": "REAL", "under_1_5": "REAL",
+        "over_2_5": "REAL", "under_2_5": "REAL",
+        "over_3_5": "REAL", "under_3_5": "REAL",
         "btts_yes": "REAL", "btts_no": "REAL",
-        "actual_over_1_5": "INTEGER", "actual_over_2_5": "INTEGER",
-        "actual_over_3_5": "INTEGER", "actual_btts_yes": "INTEGER",
+        "actual_over_1_5": "INTEGER",
+        "actual_over_2_5": "INTEGER",
+        "actual_over_3_5": "INTEGER",
+        "actual_btts_yes": "INTEGER",
     }
     for name, kind in additions.items():
         if name not in existing:
             conn.execute(f"ALTER TABLE prediction_history ADD COLUMN {name} {kind}")
+
+    # L'ancienne table ne portait pas toujours la contrainte UNIQUE du schéma
+    # neuf. Cet index rend INSERT OR IGNORE réellement idempotent après migration.
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_prediction_history_run_match
+        ON prediction_history(workflow_run_id, match_id)
+    """)
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_prediction_history_match
         ON prediction_history(match_id, generated_at_utc)

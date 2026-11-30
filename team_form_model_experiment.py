@@ -19,6 +19,7 @@ from goal_markets import predict_goal_markets
 from odds_movement import summarize_1x2_movement
 from odds_news_research import research_match_news
 from prediction_feedback_learning import apply_calibrator, load_and_fit
+from prediction_history import ensure_schema as ensure_prediction_history_schema
 
 
 def team_key(name):
@@ -470,7 +471,12 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     # Les résultats confirmés restent dans la base privée restaurée par le workflow.
     # L'archive publique est volontairement purgée de tout résultat et ne peut donc
     # pas servir de source d'apprentissage supervisé.
-    feedback = load_and_fit(Path('data/betclic_history.db'))
+    # Migrer le schéma privé avant lecture : le feedback est exécuté avant
+    # prediction_history.py dans le workflow, qui faisait auparavant cette migration.
+    feedback_db = Path(db_path)
+    with sqlite3.connect(feedback_db) as conn:
+        ensure_prediction_history_schema(conn)
+    feedback = load_and_fit(feedback_db)
     upcoming, rejected = build_upcoming_dataset(db_path)
     history_for_goals = load_history_from_db(db_path)
     predictions = []
