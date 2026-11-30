@@ -64,6 +64,26 @@ class ConfirmedPredictionOverlapAuditTests(unittest.TestCase):
         self.assertEqual(result["confirmed_match_ids"], 1)
         self.assertEqual(result["audit_status"], "OK")
 
+    def test_missing_tables_are_reported_as_unavailable_not_zero(self):
+        with sqlite3.connect(":memory:") as conn:
+            result = build_audit(conn)
+        self.assertEqual(result["audit_status"], "TABLES_MISSING")
+        self.assertIsNone(result["confirmed_link_rows"])
+        self.assertIsNone(result["confirmed_match_ids"])
+        self.assertIsNone(result["prediction_snapshots_on_confirmed_ids"])
+
+    def test_missing_prediction_table_is_reported_as_unavailable(self):
+        with sqlite3.connect(":memory:") as conn:
+            conn.execute("""
+                CREATE TABLE validated_match_links (
+                    betclic_match_id TEXT, home_score INTEGER, away_score INTEGER,
+                    validation_status TEXT
+                )
+            """)
+            result = build_audit(conn)
+        self.assertEqual(result["audit_status"], "TABLES_MISSING")
+        self.assertIsNone(result["confirmed_match_ids"])
+
 
 if __name__ == "__main__":
     unittest.main()
