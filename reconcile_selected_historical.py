@@ -1,4 +1,4 @@
-"""Targeted, fail-closed reconciliation for the five audit #19 candidates.
+"""Targeted, fail-closed reconciliation for the ten reviewed audit candidates.
 
 The allowlist is deliberately fixed. Provider evidence is from football-data.org;
 this script does not claim independent multi-provider confirmation.
@@ -21,6 +21,11 @@ ALLOWLIST = {
     "1271904177508352": {"provider_id": "575398", "home": "Manchester City", "away": "Naples", "date": "2026-11-24T20:00:00Z", "score": (2, 2)},
     "1271904506773504": {"provider_id": "575400", "home": "Feyenoord", "away": "FC Porto", "date": "2026-11-24T20:00:00Z", "score": (0, 1)},
     "1271905024757778": {"provider_id": "575399", "home": "Arsenal", "away": "Borussia Dortmund", "date": "2026-11-24T20:00:00Z", "score": (1, 1)},
+    "1271904379887616": {"provider_id": "575395", "home": "Galatasaray", "away": "Aston Villa", "date": "2026-11-24T17:45:00Z", "score": (1, 0)},
+    "1271902414852096": {"provider_id": "575401", "home": "Slovan Bratislava", "away": "Betis", "date": "2026-11-24T20:00:00Z", "score": (0, 2)},
+    "1271904014995456": {"provider_id": "575402", "home": "RB Leipzig", "away": "RC Lens", "date": "2026-11-24T20:00:00Z", "score": (3, 1)},
+    "1271904806666240": {"provider_id": "575407", "home": "Atlético Madrid", "away": "Viking FK", "date": "2026-11-25T20:00:00Z", "score": (2, 0)},
+    "1271932149338112": {"provider_id": "575412", "home": "Shakhtar Donetsk", "away": "Fenerbahçe", "date": "2026-11-25T20:00:00Z", "score": (0, 1)},
 }
 SOURCE = "football-data.org"
 
