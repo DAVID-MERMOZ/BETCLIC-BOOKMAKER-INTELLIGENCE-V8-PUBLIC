@@ -46,7 +46,9 @@ def build_registry(source=SOURCE, registry=REGISTRY, source_run_id="local"):
         old = previous.get(key, {})
         row = {field: candidate.get(field, "") for field in FIELDS}
         row["candidate_id"] = key
-        row["source_run_id"] = str(source_run_id)
+        # source_run_id désigne la première exécution qui a vu ce candidat;
+        # le conserver évite un commit privé à chaque collecte horaire.
+        row["source_run_id"] = old.get("source_run_id") or str(source_run_id)
         # Un candidat déjà examiné conserve intégralement sa décision humaine.
         for field in MANUAL_FIELDS:
             row[field] = old.get(field) or ("PENDING" if field == "validation_status" else "")

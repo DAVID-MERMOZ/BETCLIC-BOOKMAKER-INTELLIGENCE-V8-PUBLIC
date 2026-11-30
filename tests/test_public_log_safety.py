@@ -28,14 +28,19 @@ class PublicDataSafetyTests(unittest.TestCase):
         )
         self.assertNotIn("actions/upload-artifact@", workflow)
 
-    def test_human_registry_is_generated_locally_but_not_pushed_publicly(self):
+    def test_human_registry_is_synced_only_to_private_repository(self):
         workflow = (ROOT / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
         section = workflow.split(
-            "name: Generer le registre de validation humaine localement (non publie)", 1
-        )[1].split("name: Publier les rapports et le modele experimental", 1)[0]
+            "name: Construire et synchroniser les candidats de validation", 1
+        )[1].split("name: Appliquer uniquement les validations humaines explicites", 1)[0]
         self.assertIn("python match_validation_registry.py", section)
-        self.assertNotIn("git add", section)
-        self.assertNotIn("git push", section)
+        self.assertIn("/tmp/betclic-private-validation/reports/match_validation_registry.csv", section)
+        self.assertIn("git -C /tmp/betclic-private-validation add", section)
+        self.assertIn("git -C /tmp/betclic-private-validation push", section)
+        self.assertNotIn("actions/upload-artifact", section)
+        self.assertNotIn("reports/match_validation_registry.csv", workflow.split(
+            "name: betclic-model-and-reports-", 1
+        )[1].split("if-no-files-found", 1)[0])
 
     def test_public_telegram_state_has_only_hashed_prediction_references(self):
         state = json.loads(

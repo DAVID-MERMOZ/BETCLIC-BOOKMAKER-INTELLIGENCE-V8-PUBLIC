@@ -88,7 +88,10 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
         rows = list(csv.DictReader(f))
     confirmed = [r for r in rows if r.get("validation_status") == "CONFIRMED"]
     if not confirmed:
-        raise ValueError("Aucune correspondance confirmee dans le registre.")
+        # Le pipeline doit continuer lorsque le registre ne contient encore
+        # que des candidats PENDING : aucune écriture ni faux échec.
+        print("AUCUNE VALIDATION HUMAINE CONFIRMEE : 0 lien applique; pipeline continue.")
+        return 0
 
     with sqlite3.connect(db_path) as recovery_conn:
         _recover_export(recovery_conn, export_path)

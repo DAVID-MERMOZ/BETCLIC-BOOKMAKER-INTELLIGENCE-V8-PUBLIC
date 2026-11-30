@@ -180,7 +180,40 @@ jobs:
       - name: Collecter les resultats SportScore (football, lecture par date)
         run: python sportscore_results.py
 
-      - name: Corriger les scores valides et exporter les correspondances confirmees
+      # Le registre nominatif est conserve uniquement dans le depot prive.
+      - name: Restaurer le registre prive de validation humaine
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          gh repo clone DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 /tmp/betclic-private-validation -- --depth 1
+          mkdir -p reports
+          if [ -s /tmp/betclic-private-validation/reports/match_validation_registry.csv ]; then
+            cp /tmp/betclic-private-validation/reports/match_validation_registry.csv reports/match_validation_registry.csv
+          fi
+
+      - name: Construire et synchroniser les candidats de validation
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python match_results_report.py
+          python match_validation_registry.py
+          mkdir -p /tmp/betclic-private-validation/reports
+          cp reports/match_validation_registry.csv /tmp/betclic-private-validation/reports/match_validation_registry.csv
+          git -C /tmp/betclic-private-validation config user.name "BETCLIC validation workflow"
+          git -C /tmp/betclic-private-validation config user.email "actions@users.noreply.github.com"
+          git -C /tmp/betclic-private-validation add reports/match_validation_registry.csv
+          if ! git -C /tmp/betclic-private-validation diff --cached --quiet; then
+            git -C /tmp/betclic-private-validation commit -m "Update private match validation registry"
+            git -C /tmp/betclic-private-validation push
+          else
+            echo "Registre prive deja a jour."
+          fi
+
+      - name: Appliquer uniquement les validations humaines explicites
         run: python apply_validated_results.py
 
       - name: Executer la collecte Betclic
@@ -259,15 +292,8 @@ jobs:
           PREDICTIONS_FILE: reports/todays_sample_predictions.csv
         run: python telegram_notify.py
 
-      - name: Generer le rapport de rapprochement (lecture seule)
-        run: python match_results_report.py
       - name: Produire le resume de rapprochement agrege (sans noms ni identifiants)
         run: python reconciliation_summary.py
-
-      - name: Generer le registre de validation humaine localement (non publie)
-        env:
-          GITHUB_RUN_ID: ${{ github.run_id }}
-        run: python match_validation_registry.py
 
       - name: Publier les rapports et le modele experimental
         if: always() && (hashFiles('reports/prediction_feedback_status.csv') != '' || hashFiles('reports/prediction_history_evaluation.csv') != '')
