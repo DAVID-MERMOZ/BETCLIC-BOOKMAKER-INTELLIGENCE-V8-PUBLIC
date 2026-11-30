@@ -35,6 +35,14 @@ def reconcile(db_path=DB_PATH, apply=False):
             FROM prediction_history
             WHERE actual_outcome IS NULL
         """).fetchall()
+        pending_rows_by_id = {
+            str(match_id): count for match_id, count in conn.execute("""
+                SELECT match_id, COUNT(*)
+                FROM prediction_history
+                WHERE actual_outcome IS NULL
+                GROUP BY match_id
+            """)
+        }
         canonical = conn.execute("""
             SELECT match_id, match_name, match_date
             FROM matches
@@ -133,8 +141,7 @@ def reconcile(db_path=DB_PATH, apply=False):
         "unique_canonical_matches_with_confirmed_scores": len(scores),
         "uniquely_mapped_prediction_match_ids": len(mapped),
         "rows_would_be_or_were_evaluated": updated if apply else sum(
-            1 for archive_id in mapped
-            for _ in [archive_id]
+            pending_rows_by_id.get(archive_id, 0) for archive_id in mapped
         ),
         "ambiguous_prediction_match_ids": ambiguous,
         "no_unique_canonical_candidate": no_candidate,
