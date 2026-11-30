@@ -39,7 +39,8 @@ TEAM_ALIASES = {
     "swansea": "swansea city",
     "coventry": "coventry city",
     "celta vigo": "rc celta de vigo",
-    "rc lens": "racing club de lens",
+    "rc lens": "racing de lens",
+    "racing de lens": "racing de lens",
     "feyenoord": "feyenoord rotterdam",
     # Variantes exactes relevées dans les résultats fournisseurs de la fenêtre auditée.
     "kashiwa reysol": "kashiwa reysol",
