@@ -55,6 +55,20 @@ class PredictionHistoryTests(unittest.TestCase):
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM prediction_history").fetchone()[0], 1)
 
+    def test_post_kickoff_snapshot_is_not_evaluated(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("INSERT INTO validated_match_links VALUES ('m1', 2, 1, 'CONFIRMED')")
+        result = persist_predictions(self.db, self.csv, "run-after",
+                                     "2026-11-25T12:00:00+00:00")
+        self.assertEqual(result["inserted"], 1)
+        self.assertEqual(result["evaluated"], 0)
+        with sqlite3.connect(self.db) as conn:
+            rows = conn.execute("""
+                SELECT generated_at_utc, actual_outcome
+                FROM prediction_history
+            """).fetchall()
+        self.assertEqual(rows, [("2026-11-25T12:00:00+00:00", None)])
+
     def test_confirmed_result_evaluates_prediction_and_conflicts_do_not(self):
         with sqlite3.connect(self.db) as conn:
             conn.execute("INSERT INTO validated_match_links VALUES ('m1', 2, 1, 'CONFIRMED')")
