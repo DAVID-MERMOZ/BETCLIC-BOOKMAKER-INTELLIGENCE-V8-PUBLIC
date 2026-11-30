@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from prediction_history import persist_predictions
+from prediction_history import ensure_schema, persist_predictions
 
 
 class PredictionHistoryTests(unittest.TestCase):
@@ -43,6 +43,38 @@ class PredictionHistoryTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_legacy_prediction_history_schema_is_migrated_additively(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("""
+                CREATE TABLE prediction_history (
+                    id INTEGER PRIMARY KEY,
+                    workflow_run_id TEXT NOT NULL,
+                    match_id TEXT NOT NULL,
+                    match_name TEXT NOT NULL,
+                    generated_at_utc TEXT NOT NULL,
+                    kickoff_utc TEXT NOT NULL,
+                    prediction TEXT NOT NULL,
+                    prob_home REAL NOT NULL,
+                    prob_draw REAL NOT NULL,
+                    prob_away REAL NOT NULL,
+                    model_status TEXT NOT NULL,
+                    actual_outcome TEXT,
+                    actual_home_score INTEGER,
+                    actual_away_score INTEGER,
+                    evaluated_at_utc TEXT
+                )
+            """)
+            ensure_schema(conn)
+            columns = {row[1] for row in conn.execute(
+                "PRAGMA table_info(prediction_history)"
+            )}
+            self.assertTrue({
+                "goal_model_status", "lambda_home", "lambda_away",
+                "actual_over_1_5", "actual_over_2_5", "actual_over_3_5",
+                "actual_btts_yes",
+            }.issubset(columns))
+            self.assertEqual(conn.execute("PRAGMA quick_check").fetchone()[0], "ok")
 
     def test_snapshot_is_persisted_and_idempotent_per_run(self):
         first = persist_predictions(self.db, self.csv, "run-1",
