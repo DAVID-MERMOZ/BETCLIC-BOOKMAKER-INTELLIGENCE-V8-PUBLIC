@@ -283,6 +283,9 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: python prediction_history.py
 
+      - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
+        run: python confirmed_prediction_overlap_audit.py
+
       - name: Evaluer les predictions historiques pre-match (lecture seule)
         run: python prediction_history_evaluation.py
 
