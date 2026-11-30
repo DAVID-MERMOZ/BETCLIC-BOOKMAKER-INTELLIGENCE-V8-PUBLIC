@@ -27,6 +27,7 @@ TEAM_ALIASES = {
     "qpr": "queens park rangers",
     "naples": "ssc napoli",
     "galatasaray": "galatasaray sk",
+    "slovan bratislava": "sk slovan bratislava",
     "atletico madrid": "club atletico de madrid",
     "kyoto": "kyoto sanga",
     "western sydney": "western sydney wanderers",
