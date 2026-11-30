@@ -148,19 +148,42 @@ def persist_predictions(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                 continue
             outcome = ("HOME" if home_score > away_score else
                        "AWAY" if home_score < away_score else "DRAW")
-            cursor = conn.execute("""
-                UPDATE prediction_history
-                SET actual_outcome=?, actual_home_score=?, actual_away_score=?,
-                    actual_over_1_5=?, actual_over_2_5=?, actual_over_3_5=?,
-                    actual_btts_yes=?, evaluated_at_utc=?
+            # Un resultat ne peut evaluer qu'un snapshot strictement pre-match.
+            # Comparaison UTC en Python pour gerer correctement les offsets ISO-8601.
+            candidates = conn.execute("""
+                SELECT id, generated_at_utc, kickoff_utc
+                FROM prediction_history
                 WHERE match_id=? AND actual_outcome IS NULL
-            """, (outcome, home_score, away_score,
-                  int(home_score + away_score >= 2),
-                  int(home_score + away_score >= 3),
-                  int(home_score + away_score >= 4),
-                  int(home_score > 0 and away_score > 0),
-                  evaluated_at, str(match_id)))
-            evaluated += cursor.rowcount
+            """, (str(match_id),)).fetchall()
+            eligible_ids = []
+            for snapshot_id, generated_raw, kickoff_raw in candidates:
+                try:
+                    generated = datetime.fromisoformat(
+                        str(generated_raw).replace("Z", "+00:00"))
+                    kickoff = datetime.fromisoformat(
+                        str(kickoff_raw).replace("Z", "+00:00"))
+                    if generated.tzinfo is None:
+                        generated = generated.replace(tzinfo=timezone.utc)
+                    if kickoff.tzinfo is None:
+                        kickoff = kickoff.replace(tzinfo=timezone.utc)
+                    if generated.astimezone(timezone.utc) < kickoff.astimezone(timezone.utc):
+                        eligible_ids.append(snapshot_id)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+            for snapshot_id in eligible_ids:
+                cursor = conn.execute("""
+                    UPDATE prediction_history
+                    SET actual_outcome=?, actual_home_score=?, actual_away_score=?,
+                        actual_over_1_5=?, actual_over_2_5=?, actual_over_3_5=?,
+                        actual_btts_yes=?, evaluated_at_utc=?
+                    WHERE id=? AND actual_outcome IS NULL
+                """, (outcome, home_score, away_score,
+                      int(home_score + away_score >= 2),
+                      int(home_score + away_score >= 3),
+                      int(home_score + away_score >= 4),
+                      int(home_score > 0 and away_score > 0),
+                      evaluated_at, snapshot_id))
+                evaluated += cursor.rowcount
 
         total = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
         pending = conn.execute("""
