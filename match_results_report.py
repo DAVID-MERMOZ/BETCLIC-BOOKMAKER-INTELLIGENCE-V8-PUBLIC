@@ -26,6 +26,8 @@ TEAM_ALIASES = {
     # Alias exacts observes dans les rapprochements rejetes (pas de remplacement partiel).
     "qpr": "queens park rangers",
     "naples": "ssc napoli",
+    "galatasaray": "galatasaray sk",
+    "atletico madrid": "club atletico de madrid",
     "kyoto": "kyoto sanga",
     "western sydney": "western sydney wanderers",
     "derby": "derby county",
