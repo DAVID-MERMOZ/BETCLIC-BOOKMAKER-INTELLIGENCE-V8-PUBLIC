@@ -46,6 +46,8 @@ def _valid_probabilities(row):
 
 
 def build_audit(conn):
+    # Support both default tuple rows and sqlite3.Row connections.
+    conn.row_factory = sqlite3.Row
     link_rows = conn.execute("""
         SELECT betclic_match_id, home_score, away_score
         FROM validated_match_links
