@@ -1,0 +1,90 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from reconcile_prediction_history import reconcile
+
+
+class PredictionReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "history.db"
+        with sqlite3.connect(self.db) as conn:
+            conn.executescript("""
+                CREATE TABLE prediction_history (
+                    match_id TEXT, match_name TEXT, kickoff_utc TEXT,
+                    actual_outcome TEXT, actual_home_score INTEGER,
+                    actual_away_score INTEGER, actual_over_1_5 INTEGER,
+                    actual_over_2_5 INTEGER, actual_over_3_5 INTEGER,
+                    actual_btts_yes INTEGER, evaluated_at_utc TEXT
+                );
+                CREATE TABLE matches (
+                    match_id TEXT, match_name TEXT, match_date TEXT, sport TEXT
+                );
+                CREATE TABLE validated_match_links (
+                    betclic_match_id TEXT, home_score INTEGER, away_score INTEGER,
+                    validation_status TEXT
+                );
+                INSERT INTO prediction_history VALUES
+                    ('archive-1','Arsenal - Chelsea','2026-11-27T20:00:00Z',
+                     NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+                INSERT INTO matches VALUES
+                    ('canonical-1','Arsenal - Chelsea','2026-11-27T20:00:00Z','football');
+                INSERT INTO validated_match_links VALUES
+                    ('canonical-1',2,1,'CONFIRMED');
+            """)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_dry_run_does_not_write(self):
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 1)
+        self.assertEqual(result["rows_would_be_or_were_evaluated"], 1)
+        with sqlite3.connect(self.db) as conn:
+            self.assertIsNone(conn.execute(
+                "SELECT actual_outcome FROM prediction_history"
+            ).fetchone()[0])
+
+    def test_apply_requires_approval_and_evaluates_confirmed_score(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(SystemExit):
+                reconcile(self.db, apply=True)
+        with patch.dict("os.environ", {"BETCLIC_RECONCILIATION_APPROVED":"YES"}):
+            result = reconcile(self.db, apply=True)
+        self.assertEqual(result["rows_would_be_or_were_evaluated"], 1)
+        with sqlite3.connect(self.db) as conn:
+            row = conn.execute("""
+                SELECT actual_outcome, actual_home_score, actual_away_score,
+                       actual_over_1_5, actual_over_2_5, actual_btts_yes
+                FROM prediction_history
+            """).fetchone()
+        self.assertEqual(row, ("HOME",2,1,1,1,1))
+
+    def test_conflicting_confirmed_scores_are_not_used(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute(
+                "INSERT INTO validated_match_links VALUES ('canonical-1',0,3,'CONFIRMED')"
+            )
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 0)
+        self.assertEqual(result["no_confirmed_score_for_unique_match"], 1)
+
+    def test_multiple_canonical_candidates_are_ambiguous(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute(
+                "INSERT INTO matches VALUES ('canonical-2','Arsenal - Chelsea',"
+                "'2026-11-27T20:30:00Z','football')"
+            )
+            conn.execute(
+                "INSERT INTO validated_match_links VALUES ('canonical-2',2,1,'CONFIRMED')"
+            )
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 0)
+        self.assertEqual(result["ambiguous_prediction_match_ids"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
