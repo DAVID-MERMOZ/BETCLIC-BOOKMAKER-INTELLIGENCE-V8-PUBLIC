@@ -10,6 +10,7 @@ on:
         options:
           - dry_run
           - apply
+          - reconcile_dry_run
           - reconcile
         default: dry_run
 
@@ -80,6 +81,10 @@ jobs:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
           BETCLIC_BACKFILL_APPROVED: "YES"
         run: python backfill_prediction_history.py --apply
+
+      - name: Preview prediction reconciliation (read-only)
+        if: ${{ inputs.operation == 'reconcile_dry_run' }}
+        run: python reconcile_prediction_history.py
 
       - name: Reconcile imported predictions with confirmed scores
         if: ${{ inputs.operation == 'reconcile' }}
