@@ -10,6 +10,7 @@ on:
         options:
           - dry_run
           - apply
+          - reconcile
         default: dry_run
 
 permissions:
@@ -80,8 +81,14 @@ jobs:
           BETCLIC_BACKFILL_APPROVED: "YES"
         run: python backfill_prediction_history.py --apply
 
+      - name: Reconcile imported predictions with confirmed scores
+        if: ${{ inputs.operation == 'reconcile' }}
+        env:
+          BETCLIC_RECONCILIATION_APPROVED: "YES"
+        run: python reconcile_prediction_history.py --apply
+
       - name: Publish updated private database snapshot
-        if: ${{ inputs.operation == 'apply' && success() }}
+        if: ${{ (inputs.operation == 'apply' || inputs.operation == 'reconcile') && success() }}
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
