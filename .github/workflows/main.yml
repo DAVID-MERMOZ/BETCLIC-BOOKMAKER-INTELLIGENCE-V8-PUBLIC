@@ -203,14 +203,17 @@ jobs:
           python match_validation_registry.py
           mkdir -p /tmp/betclic-private-validation/reports
           cp reports/match_validation_registry.csv /tmp/betclic-private-validation/reports/match_validation_registry.csv
+          # Le détail nominatif des rapprochements rejetés reste exclusivement privé.
+          test -s reports/unmatched_matches.csv
+          cp reports/unmatched_matches.csv /tmp/betclic-private-validation/reports/unmatched_matches_audit.csv
           git -C /tmp/betclic-private-validation config user.name "BETCLIC validation workflow"
           git -C /tmp/betclic-private-validation config user.email "actions@users.noreply.github.com"
-          git -C /tmp/betclic-private-validation add reports/match_validation_registry.csv
+          git -C /tmp/betclic-private-validation add reports/match_validation_registry.csv reports/unmatched_matches_audit.csv
           if ! git -C /tmp/betclic-private-validation diff --cached --quiet; then
-            git -C /tmp/betclic-private-validation commit -m "Update private match validation registry"
+            git -C /tmp/betclic-private-validation commit -m "Update private match validation and unmatched audit"
             git -C /tmp/betclic-private-validation push
           else
-            echo "Registre prive deja a jour."
+            echo "Registre prive et audit deja a jour."
           fi
 
       - name: Appliquer uniquement les validations humaines explicites
