@@ -63,6 +63,46 @@ class PredictionReconciliationTests(unittest.TestCase):
             """).fetchone()
         self.assertEqual(row, ("HOME",2,1,1,1,1))
 
+    def test_legacy_confirmed_link_bridges_by_unique_fixture(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_date TEXT")
+            conn.execute("DELETE FROM validated_match_links")
+            conn.execute("""
+                INSERT INTO validated_match_links
+                    (betclic_match_id, home_score, away_score, validation_status,
+                     betclic_match, betclic_date)
+                VALUES ('legacy-betclic-id', 2, 1, 'CONFIRMED',
+                        'Arsenal - Chelsea', '2026-11-27T20:00:00Z')
+            """)
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["confirmed_links_bridged_by_unique_fixture"], 1)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 1)
+        self.assertEqual(result["rows_would_be_or_were_evaluated"], 1)
+        with sqlite3.connect(self.db) as conn:
+            self.assertIsNone(conn.execute(
+                "SELECT actual_outcome FROM prediction_history"
+            ).fetchone()[0])
+
+    def test_conflicting_legacy_scores_for_same_fixture_are_excluded(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_date TEXT")
+            conn.execute("DELETE FROM validated_match_links")
+            conn.executemany("""
+                INSERT INTO validated_match_links
+                    (betclic_match_id, home_score, away_score, validation_status,
+                     betclic_match, betclic_date)
+                VALUES (?, ?, ?, 'CONFIRMED', 'Arsenal - Chelsea',
+                        '2026-11-27T20:00:00Z')
+            """, [
+                ("legacy-id-a", 2, 1),
+                ("legacy-id-b", 0, 3),
+            ])
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["canonical_matches_with_conflicting_confirmed_scores"], 1)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 0)
+
     def test_conflicting_confirmed_scores_are_not_used(self):
         with sqlite3.connect(self.db) as conn:
             conn.execute(
