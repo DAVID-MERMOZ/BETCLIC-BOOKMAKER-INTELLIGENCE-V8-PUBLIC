@@ -48,19 +48,21 @@ def reconcile(db_path=DB_PATH, apply=False):
             FROM matches
             WHERE lower(sport)='football' AND match_id IS NOT NULL
         """).fetchall()
-        confirmed_rows = conn.execute("""
-            SELECT betclic_match_id,
-                   home_score, away_score
-            FROM validated_match_links
-            WHERE validation_status='CONFIRMED'
-              AND home_score IS NOT NULL AND away_score IS NOT NULL
-        """).fetchall()
-
-    scores = {}
-    for row in confirmed_rows:
-        key = str(row["betclic_match_id"])
-        scores.setdefault(key, set()).add((int(row["home_score"]), int(row["away_score"])))
-    scores = {key: next(iter(values)) for key, values in scores.items() if len(values) == 1}
+        link_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(validated_match_links)")
+        }
+        optional_link_fields = [
+            field for field in ("betclic_match", "betclic_date")
+            if field in link_columns
+        ]
+        link_select = ", ".join(
+            ["betclic_match_id", "home_score", "away_score"] + optional_link_fields
+        )
+        confirmed_rows = conn.execute(
+            f"SELECT {link_select} FROM validated_match_links "
+            "WHERE validation_status='CONFIRMED' "
+            "AND home_score IS NOT NULL AND away_score IS NOT NULL"
+        ).fetchall()
 
     canonical_by_id = {}
     for row in canonical:
@@ -70,6 +72,62 @@ def reconcile(db_path=DB_PATH, apply=False):
         home, away = split_teams(name)
         if home and away and dt:
             canonical_by_id.setdefault(key, []).append((home, away, dt))
+
+    # A confirmed human link can carry an older Betclic ID than the current
+    # canonical matches table. Bridge it only through a unique ordered-team
+    # + kickoff match; never use provider IDs or fuzzy one-sided matches.
+    score_candidates = {}
+    direct_id_links = 0
+    fixture_bridge_links = 0
+    ambiguous_confirmed_links = 0
+    unmatched_confirmed_links = 0
+    for row in confirmed_rows:
+        link_id = str(row["betclic_match_id"])
+        score = (int(row["home_score"]), int(row["away_score"]))
+        if link_id in canonical_by_id:
+            candidates = {link_id}
+            direct_id_links += 1
+        else:
+            link_name = row["betclic_match"] if "betclic_match" in row.keys() else ""
+            link_date = row["betclic_date"] if "betclic_date" in row.keys() else ""
+            link_home, link_away = split_teams(link_name or "")
+            link_kickoff = parse_date(link_date)
+            candidates = set()
+            if link_home and link_away and link_kickoff:
+                for canonical_id, variants in canonical_by_id.items():
+                    for canonical_home, canonical_away, canonical_dt in variants:
+                        delta = abs((link_kickoff - canonical_dt).total_seconds()) / 3600
+                        if delta > MAX_DELTA_HOURS:
+                            continue
+                        if not squad_compatible(link_home, canonical_home):
+                            continue
+                        if not squad_compatible(link_away, canonical_away):
+                            continue
+                        if similarity(link_home, canonical_home) < MIN_TEAM_SIMILARITY:
+                            continue
+                        if similarity(link_away, canonical_away) < MIN_TEAM_SIMILARITY:
+                            continue
+                        candidates.add(canonical_id)
+            if len(candidates) == 1:
+                fixture_bridge_links += 1
+            elif len(candidates) > 1:
+                ambiguous_confirmed_links += 1
+            else:
+                unmatched_confirmed_links += 1
+        if len(candidates) == 1:
+            canonical_id = next(iter(candidates))
+            score_candidates.setdefault(canonical_id, set()).add(score)
+
+    # Conflicting confirmed scores remain excluded, including conflicts that
+    # arrive through different legacy IDs which resolve to the same fixture.
+    scores = {
+        key: next(iter(values))
+        for key, values in score_candidates.items()
+        if len(values) == 1
+    }
+    conflicting_canonical_scores = sum(
+        1 for values in score_candidates.values() if len(values) > 1
+    )
 
     # One archived ID must describe one consistent fixture across its snapshots.
     prediction_fixtures = {}
@@ -139,6 +197,11 @@ def reconcile(db_path=DB_PATH, apply=False):
         "mode": "APPLY" if apply else "DRY_RUN",
         "pending_prediction_match_ids": len(prediction_fixtures),
         "unique_canonical_matches_with_confirmed_scores": len(scores),
+        "confirmed_links_matched_by_id": direct_id_links,
+        "confirmed_links_bridged_by_unique_fixture": fixture_bridge_links,
+        "confirmed_links_ambiguous_fixture": ambiguous_confirmed_links,
+        "confirmed_links_without_fixture_match": unmatched_confirmed_links,
+        "canonical_matches_with_conflicting_confirmed_scores": conflicting_canonical_scores,
         "uniquely_mapped_prediction_match_ids": len(mapped),
         "rows_would_be_or_were_evaluated": updated if apply else sum(
             pending_rows_by_id.get(archive_id, 0) for archive_id in mapped
