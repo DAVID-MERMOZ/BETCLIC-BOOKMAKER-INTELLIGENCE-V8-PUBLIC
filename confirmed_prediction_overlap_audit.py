@@ -46,8 +46,28 @@ def _valid_probabilities(row):
 
 
 def build_audit(conn):
-    # Support both default tuple rows and sqlite3.Row connections.
+    # Missing tables mean unavailable data, not zero records.
     conn.row_factory = sqlite3.Row
+    tables = {
+        row["name"] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    required = {"validated_match_links", "prediction_history"}
+    if not required.issubset(tables):
+        return {
+            "confirmed_link_rows": None,
+            "confirmed_match_ids": None,
+            "conflicting_score_match_ids": None,
+            "confirmed_match_ids_with_prediction": None,
+            "prediction_snapshots_on_confirmed_ids": None,
+            "already_evaluated_snapshots": None,
+            "pending_snapshots_on_confirmed_ids": None,
+            "strictly_prematch_valid_probability_snapshots": None,
+            "confirmed_ids_without_prediction": None,
+            "audit_status": "TABLES_MISSING",
+        }
+
     link_rows = conn.execute("""
         SELECT betclic_match_id, home_score, away_score
         FROM validated_match_links
@@ -68,7 +88,6 @@ def build_audit(conn):
     confirmed_ids = set(scores)
     prediction_rows = []
     if confirmed_ids:
-        # Query all snapshots, then filter in Python to avoid SQL parameter limits.
         prediction_rows = [
             dict(row) for row in conn.execute("""
                 SELECT match_id, generated_at_utc, kickoff_utc,
