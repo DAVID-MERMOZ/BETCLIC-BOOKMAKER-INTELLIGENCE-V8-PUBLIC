@@ -1,0 +1,163 @@
+"""Conservatively reconcile imported prediction snapshots to confirmed scores.
+
+Read-only by default. --apply requires BETCLIC_RECONCILIATION_APPROVED=YES.
+Only unique, ordered home/away name + kickoff matches to canonical matches are
+considered. Only a single non-conflicting CONFIRMED score is applied.
+"""
+import argparse
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from match_results_report import (
+    split_teams, similarity, squad_compatible, parse_date,
+)
+
+DB_PATH = Path("data/betclic_history.db")
+MAX_DELTA_HOURS = 6
+MIN_TEAM_SIMILARITY = 0.95
+
+
+def _outcome(home, away):
+    return "HOME" if home > away else "AWAY" if home < away else "DRAW"
+
+
+def reconcile(db_path=DB_PATH, apply=False):
+    if apply and os.getenv("BETCLIC_RECONCILIATION_APPROVED") != "YES":
+        raise SystemExit("--apply requires BETCLIC_RECONCILIATION_APPROVED=YES")
+
+    uri = f"file:{Path(db_path).resolve().as_posix()}?mode=ro"
+    with sqlite3.connect(uri, uri=True) as conn:
+        conn.row_factory = sqlite3.Row
+        predictions = conn.execute("""
+            SELECT DISTINCT match_id, match_name, kickoff_utc
+            FROM prediction_history
+            WHERE actual_outcome IS NULL
+        """).fetchall()
+        pending_rows_by_id = {
+            str(match_id): count for match_id, count in conn.execute("""
+                SELECT match_id, COUNT(*)
+                FROM prediction_history
+                WHERE actual_outcome IS NULL
+                GROUP BY match_id
+            """)
+        }
+        canonical = conn.execute("""
+            SELECT match_id, match_name, match_date
+            FROM matches
+            WHERE lower(sport)='football' AND match_id IS NOT NULL
+        """).fetchall()
+        confirmed_rows = conn.execute("""
+            SELECT betclic_match_id,
+                   home_score, away_score
+            FROM validated_match_links
+            WHERE validation_status='CONFIRMED'
+              AND home_score IS NOT NULL AND away_score IS NOT NULL
+        """).fetchall()
+
+    scores = {}
+    for row in confirmed_rows:
+        key = str(row["betclic_match_id"])
+        scores.setdefault(key, set()).add((int(row["home_score"]), int(row["away_score"])))
+    scores = {key: next(iter(values)) for key, values in scores.items() if len(values) == 1}
+
+    canonical_by_id = {}
+    for row in canonical:
+        key = str(row["match_id"])
+        name = row["match_name"] or ""
+        dt = parse_date(row["match_date"])
+        home, away = split_teams(name)
+        if home and away and dt:
+            canonical_by_id.setdefault(key, []).append((home, away, dt))
+
+    # One archived ID must describe one consistent fixture across its snapshots.
+    prediction_fixtures = {}
+    for row in predictions:
+        key = str(row["match_id"])
+        name = row["match_name"] or ""
+        dt = parse_date(row["kickoff_utc"])
+        home, away = split_teams(name)
+        if not home or not away or not dt:
+            prediction_fixtures.setdefault(key, set()).add(None)
+        else:
+            prediction_fixtures.setdefault(key, set()).add((home, away, dt))
+
+    mapped = {}
+    ambiguous = invalid = no_candidate = no_confirmed_score = 0
+    for archive_id, fixtures in prediction_fixtures.items():
+        if len(fixtures) != 1 or None in fixtures:
+            ambiguous += 1
+            continue
+        home, away, kickoff = next(iter(fixtures))
+        candidates = set()
+        for canonical_id, variants in canonical_by_id.items():
+            for canonical_home, canonical_away, canonical_dt in variants:
+                delta = abs((kickoff - canonical_dt).total_seconds()) / 3600
+                if delta > MAX_DELTA_HOURS:
+                    continue
+                if not squad_compatible(home, canonical_home) or not squad_compatible(away, canonical_away):
+                    continue
+                if similarity(home, canonical_home) < MIN_TEAM_SIMILARITY:
+                    continue
+                if similarity(away, canonical_away) < MIN_TEAM_SIMILARITY:
+                    continue
+                candidates.add(canonical_id)
+        if len(candidates) != 1:
+            if candidates:
+                ambiguous += 1
+            else:
+                no_candidate += 1
+            continue
+        canonical_id = next(iter(candidates))
+        if canonical_id not in scores:
+            no_confirmed_score += 1
+            continue
+        mapped[archive_id] = (canonical_id, scores[canonical_id])
+
+    updated = 0
+    if apply and mapped:
+        with sqlite3.connect(db_path) as conn:
+            evaluated_at = datetime.now(timezone.utc).isoformat()
+            for archive_id, (_, (home_score, away_score)) in mapped.items():
+                cursor = conn.execute("""
+                    UPDATE prediction_history
+                    SET actual_outcome=?, actual_home_score=?, actual_away_score=?,
+                        actual_over_1_5=?, actual_over_2_5=?, actual_over_3_5=?,
+                        actual_btts_yes=?, evaluated_at_utc=?
+                    WHERE match_id=? AND actual_outcome IS NULL
+                """, (_outcome(home_score, away_score), home_score, away_score,
+                      int(home_score + away_score >= 2),
+                      int(home_score + away_score >= 3),
+                      int(home_score + away_score >= 4),
+                      int(home_score > 0 and away_score > 0),
+                      evaluated_at, archive_id))
+                updated += cursor.rowcount
+            conn.commit()
+
+    result = {
+        "mode": "APPLY" if apply else "DRY_RUN",
+        "pending_prediction_match_ids": len(prediction_fixtures),
+        "unique_canonical_matches_with_confirmed_scores": len(scores),
+        "uniquely_mapped_prediction_match_ids": len(mapped),
+        "rows_would_be_or_were_evaluated": updated if apply else sum(
+            pending_rows_by_id.get(archive_id, 0) for archive_id in mapped
+        ),
+        "ambiguous_prediction_match_ids": ambiguous,
+        "no_unique_canonical_candidate": no_candidate,
+        "no_confirmed_score_for_unique_match": no_confirmed_score,
+        "policy": "UNIQUE_ORDERED_TEAMS_AND_KICKOFF_6H; CONFIRMED_UNCONFLICTED_SCORE_ONLY; NEVER_OVERWRITE",
+    }
+    print("PREDICTION_RECONCILIATION_SUMMARY", result)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    reconcile(apply=args.apply)
+
+
+if __name__ == "__main__":
+    main()
