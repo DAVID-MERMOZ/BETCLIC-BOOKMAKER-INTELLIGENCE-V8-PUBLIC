@@ -12,7 +12,7 @@ from pathlib import Path
 DB_PATH = Path("data/betclic_history.db")
 OUT_PATH = Path("reports/confirmed_prediction_overlap.csv")
 FIELDS = [
-    "confirmed_link_rows", "confirmed_match_ids", "conflicting_score_match_ids",
+    "confirmed_link_rows", "confirmed_match_ids", "conflicting_score_match_ids", "non_conflicting_confirmed_match_ids",
     "confirmed_match_ids_with_prediction", "prediction_snapshots_on_confirmed_ids",
     "already_evaluated_snapshots", "pending_snapshots_on_confirmed_ids",
     "strictly_prematch_valid_probability_snapshots",
@@ -59,6 +59,7 @@ def build_audit(conn):
             "confirmed_link_rows": None,
             "confirmed_match_ids": None,
             "conflicting_score_match_ids": None,
+            "non_conflicting_confirmed_match_ids": None,
             "confirmed_match_ids_with_prediction": None,
             "prediction_snapshots_on_confirmed_ids": None,
             "already_evaluated_snapshots": None,
@@ -86,8 +87,10 @@ def build_audit(conn):
             scores.setdefault(key, score)
 
     confirmed_ids = set(scores)
+    # Never associate predictions with IDs whose confirmed providers disagree.
+    eligible_ids = confirmed_ids - conflicting
     prediction_rows = []
-    if confirmed_ids:
+    if eligible_ids:
         prediction_rows = [
             dict(row) for row in conn.execute("""
                 SELECT match_id, generated_at_utc, kickoff_utc,
@@ -95,7 +98,7 @@ def build_audit(conn):
                        actual_outcome, actual_home_score, actual_away_score
                 FROM prediction_history
             """).fetchall()
-            if str(row["match_id"]) in confirmed_ids
+            if str(row["match_id"]) in eligible_ids
         ]
 
     ids_with_prediction = {str(row["match_id"]) for row in prediction_rows}
@@ -113,12 +116,13 @@ def build_audit(conn):
         "confirmed_link_rows": len(link_rows),
         "confirmed_match_ids": len(confirmed_ids),
         "conflicting_score_match_ids": len(conflicting),
+        "non_conflicting_confirmed_match_ids": len(eligible_ids),
         "confirmed_match_ids_with_prediction": len(ids_with_prediction),
         "prediction_snapshots_on_confirmed_ids": len(prediction_rows),
         "already_evaluated_snapshots": evaluated,
         "pending_snapshots_on_confirmed_ids": pending,
         "strictly_prematch_valid_probability_snapshots": eligible,
-        "confirmed_ids_without_prediction": len(confirmed_ids - ids_with_prediction),
+        "confirmed_ids_without_prediction": len(eligible_ids - ids_with_prediction),
         "audit_status": status,
     }
 
