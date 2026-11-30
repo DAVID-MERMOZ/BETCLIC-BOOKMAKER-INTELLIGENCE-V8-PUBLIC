@@ -28,6 +28,7 @@ TEAM_ALIASES = {
     "naples": "ssc napoli",
     "galatasaray": "galatasaray sk",
     "slovan bratislava": "sk slovan bratislava",
+    "fenerbahce sk": "fenerbahce",
     "atletico madrid": "atletico de madrid",
     "club atletico de madrid": "atletico de madrid",
     "kyoto": "kyoto sanga",
