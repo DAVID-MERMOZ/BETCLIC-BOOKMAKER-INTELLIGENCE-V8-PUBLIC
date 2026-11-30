@@ -310,6 +310,7 @@ jobs:
             reports/prediction_feedback_status.csv
             reports/prediction_history_evaluation.csv
             reports/reconciliation_summary.json
+            reports/confirmed_prediction_overlap.csv
           if-no-files-found: warn
           retention-days: 30
 
