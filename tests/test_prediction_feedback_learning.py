@@ -165,7 +165,20 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                 "2026-11-27T19:00:00+00:00",
             )
             self.assertEqual(second["inserted"], 1)
-            self.assertEqual(second["evaluated"], 2)
+            # Only the original pre-kickoff snapshot is eligible for evaluation.
+            # The new snapshot was generated after kickoff and must stay pending.
+            self.assertEqual(second["evaluated"], 1)
+
+            with sqlite3.connect(db_path) as conn:
+                snapshots = conn.execute("""
+                    SELECT generated_at_utc, actual_outcome
+                    FROM prediction_history
+                    ORDER BY generated_at_utc
+                """).fetchall()
+            self.assertEqual(snapshots, [
+                ("2026-11-27T16:00:00+00:00", "HOME"),
+                ("2026-11-27T19:00:00+00:00", None),
+            ])
 
             eligible = load_completed_forecasts(db_path)
             self.assertEqual(len(eligible), 1)
