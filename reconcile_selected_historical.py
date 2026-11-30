@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from match_results_report import split_teams, similarity, parse_date
+from match_results_report import split_teams, norm, squad_compatible, parse_date
 
 DB_PATH = Path("data/betclic_history.db")
 ALLOWLIST = {
@@ -27,13 +27,21 @@ SOURCE = "football-data.org"
 def outcome(home, away):
     return "HOME" if home > away else "AWAY" if home < away else "DRAW"
 
-def _norm_team(value):
-    return " ".join((value or "").casefold().replace(".", "").split())
-
 def _same_fixture(name, expected):
+    """Compare ordered teams using the audit's conservative canonical normalizer.
+
+    This removes club suffixes such as FC/CF and applies only the exact aliases
+    already used by the read-only candidate audit. Squad markers remain guarded.
+    """
     h, a = split_teams(name or "")
-    return bool(h and a and _norm_team(h) == _norm_team(expected["home"]) and
-                _norm_team(a) == _norm_team(expected["away"]))
+    if not h or not a:
+        return False
+    return (
+        squad_compatible(h, expected["home"])
+        and squad_compatible(a, expected["away"])
+        and norm(h) == norm(expected["home"])
+        and norm(a) == norm(expected["away"])
+    )
 
 def reconcile_selected(db_path=DB_PATH, apply=False):
     if apply and os.getenv("BETCLIC_SELECTED_RECONCILIATION_APPROVED") != "YES":
