@@ -73,9 +73,11 @@ def reconcile(db_path=DB_PATH, apply=False):
         if home and away and dt:
             canonical_by_id.setdefault(key, []).append((home, away, dt))
 
-    # A confirmed human link can carry an older Betclic ID than the current
-    # canonical matches table. Bridge it only through a unique ordered-team
-    # + kickoff match; never use provider IDs or fuzzy one-sided matches.
+    # Treat IDs as a useful hint, not as proof that two rows describe the
+    # same fixture. When the human-validated link includes teams and kickoff,
+    # independently resolve that fixture and require a unique result. This
+    # prevents a reused/stale Betclic ID from attaching a score to the wrong
+    # canonical match. If metadata is absent, retain the exact-ID fallback.
     score_candidates = {}
     direct_id_links = 0
     fixture_bridge_links = 0
@@ -84,36 +86,45 @@ def reconcile(db_path=DB_PATH, apply=False):
     for row in confirmed_rows:
         link_id = str(row["betclic_match_id"])
         score = (int(row["home_score"]), int(row["away_score"]))
-        if link_id in canonical_by_id:
-            candidates = {link_id}
-            direct_id_links += 1
-        else:
-            link_name = row["betclic_match"] if "betclic_match" in row.keys() else ""
-            link_date = row["betclic_date"] if "betclic_date" in row.keys() else ""
-            link_home, link_away = split_teams(link_name or "")
-            link_kickoff = parse_date(link_date)
+        link_name = row["betclic_match"] if "betclic_match" in row.keys() else ""
+        link_date = row["betclic_date"] if "betclic_date" in row.keys() else ""
+        link_home, link_away = split_teams(link_name or "")
+        link_kickoff = parse_date(link_date)
+
+        if link_home and link_away and link_kickoff:
             candidates = set()
-            if link_home and link_away and link_kickoff:
-                for canonical_id, variants in canonical_by_id.items():
-                    for canonical_home, canonical_away, canonical_dt in variants:
-                        delta = abs((link_kickoff - canonical_dt).total_seconds()) / 3600
-                        if delta > MAX_DELTA_HOURS:
-                            continue
-                        if not squad_compatible(link_home, canonical_home):
-                            continue
-                        if not squad_compatible(link_away, canonical_away):
-                            continue
-                        if similarity(link_home, canonical_home) < MIN_TEAM_SIMILARITY:
-                            continue
-                        if similarity(link_away, canonical_away) < MIN_TEAM_SIMILARITY:
-                            continue
-                        candidates.add(canonical_id)
-            if len(candidates) == 1:
+            for canonical_id, variants in canonical_by_id.items():
+                for canonical_home, canonical_away, canonical_dt in variants:
+                    delta = abs((link_kickoff - canonical_dt).total_seconds()) / 3600
+                    if delta > MAX_DELTA_HOURS:
+                        continue
+                    if not squad_compatible(link_home, canonical_home):
+                        continue
+                    if not squad_compatible(link_away, canonical_away):
+                        continue
+                    if similarity(link_home, canonical_home) < MIN_TEAM_SIMILARITY:
+                        continue
+                    if similarity(link_away, canonical_away) < MIN_TEAM_SIMILARITY:
+                        continue
+                    candidates.add(canonical_id)
+
+            # Count an ID match only when the ID's canonical fixture also
+            # passes the independent teams/date validation above.
+            if link_id in candidates:
+                direct_id_links += 1
+            elif len(candidates) == 1:
                 fixture_bridge_links += 1
             elif len(candidates) > 1:
                 ambiguous_confirmed_links += 1
             else:
                 unmatched_confirmed_links += 1
+        elif link_id in canonical_by_id:
+            candidates = {link_id}
+            direct_id_links += 1
+        else:
+            candidates = set()
+            unmatched_confirmed_links += 1
+
         if len(candidates) == 1:
             canonical_id = next(iter(candidates))
             score_candidates.setdefault(canonical_id, set()).add(score)
