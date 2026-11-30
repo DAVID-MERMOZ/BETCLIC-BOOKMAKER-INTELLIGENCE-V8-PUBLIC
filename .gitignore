@@ -10,7 +10,6 @@ __pycache__/
 *.sqlite3
 /data/
 /reports/*
-!/reports/match_validation_registry.csv
 !/reports/telegram_prediction_state.json
 *.gz
 *.zip
