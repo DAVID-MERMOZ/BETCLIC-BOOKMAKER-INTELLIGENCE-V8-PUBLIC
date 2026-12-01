@@ -32,7 +32,7 @@ def audit_model_readiness(db_path=DB_PATH, min_labeled_matches=MIN_LABELED_MATCH
         tables = {row[0] for row in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
-        required = {"matches", "odds_history", "validated_match_links"}
+        required = {"matches", "odds_history", "provider_results"}
         missing = required - tables
         if missing:
             raise RuntimeError("Tables requises absentes : " + ", ".join(sorted(missing)))
@@ -158,7 +158,7 @@ def audit_model_readiness(db_path=DB_PATH, min_labeled_matches=MIN_LABELED_MATCH
 def main():
     report = audit_model_readiness()
     print("=== AUDIT READINESS DU MODELE - LECTURE SEULE ===")
-    for key in ("confirmed_links", "unique_confirmed_matches", "labeled_matches",
+    for key in ("provider_result_fixture_candidates", "unique_labeled_matches", "labeled_matches",
                 "invalid_labels", "invalid_dates", "conflicting_labels",
                 "matches_with_pre_match_odds", "pre_match_coverage_pct",
                 "pre_match_selection_observations", "minimum_required_matches", "status",
