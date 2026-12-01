@@ -24,7 +24,7 @@ LEAGUES={
  "sco.1":("scottish premiership",),
  "usa.1":("mls","major league soccer"),
  "mex.1":("liga mx",),
- "bra.1":("brasileirao","serie a brazil"),
+ "bra.1":("brasileirao","serie a brazil","brazil serie a"),
  "arg.1":("liga profesional argentina",),
  "jpn.1":("j league","j1 league"),
  "kor.1":("k league",),
@@ -55,7 +55,7 @@ def fetch(slug,year,month):
  start=datetime(year,month,1,tzinfo=timezone.utc)
  end=datetime(year,month,monthrange(year,month)[1],tzinfo=timezone.utc)
  q=urllib.parse.urlencode({"dates":f"{start:%Y%m%d}-{end:%Y%m%d}","limit":1000})
- req=urllib.request.Request(f"{BASE}/{slug}/scoreboard?{q}",headers={"User-Agent":"Mozilla/5.0","Accept":"application/json"})
+ req=urllib.request.Request(f"{BASE}/{slug}/scoreboard?{q}",headers={"User-Agent":"python-urllib/3.12","Accept":"application/json"})
  with urllib.request.urlopen(req,timeout=30) as res: data=json.loads(res.read().decode("utf-8"))
  return [x for e in data.get("events",[]) if (x:=parse_event(e))]
 def collect(db=DB):
