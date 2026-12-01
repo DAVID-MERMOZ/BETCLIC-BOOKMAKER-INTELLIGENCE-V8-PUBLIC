@@ -10,7 +10,7 @@ from pathlib import Path
 
 DB = Path("data/betclic_history.db")
 OUT = Path("reports")
-PROVIDERS = ("football-data.org", "sportscore")
+PROVIDERS = ("football-data.org", "sportscore", "espn")
 TEAM_SUFFIXES = {"fc", "cf", "sc", "afc", "fk", "club", "football"}
 SQUAD_MARKERS = {
     "f": "women", "fem": "women", "female": "women",
