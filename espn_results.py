@@ -58,7 +58,15 @@ def fetch(slug,year,month):
  req=urllib.request.Request(f"{BASE}/{slug}/scoreboard?{q}",headers={"User-Agent":"python-urllib/3.12","Accept":"application/json"})
  with urllib.request.urlopen(req,timeout=30) as res: data=json.loads(res.read().decode("utf-8"))
  return [x for e in data.get("events",[]) if (x:=parse_event(e))]
-def collect(db=DB):
+def months_in_window(target, lookback_months=12):
+ """Return (year, month) from target month minus lookback through target month."""
+ if lookback_months < 0:
+  raise ValueError("lookback_months must be non-negative")
+ end=target.year*12+target.month-1
+ start=end-lookback_months
+ return [(n//12,n%12+1) for n in range(start,end+1)]
+
+def collect(db=DB, lookback_months=12):
  with sqlite3.connect(db) as c:
   fixtures=c.execute("""SELECT DISTINCT competition_name,match_date FROM matches
    WHERE lower(COALESCE(sport,''))='football' AND competition_name IS NOT NULL AND match_date IS NOT NULL""").fetchall()
@@ -70,7 +78,8 @@ def collect(db=DB):
    d=d.astimezone(timezone.utc)
   except (TypeError,ValueError): continue
   slug=map_league(comp)
-  if slug: jobs.add((slug,d.year,d.month))
+  if slug:
+   jobs.update((slug,y,m) for y,m in months_in_window(d,lookback_months))
  saved=ok=failed=0; errors=[]
  for slug,y,m in sorted(jobs):
   try:
