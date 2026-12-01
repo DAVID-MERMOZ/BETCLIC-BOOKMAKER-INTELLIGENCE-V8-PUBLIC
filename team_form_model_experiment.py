@@ -181,11 +181,6 @@ def load_history(conn):
     entre fournisseurs entre dans les cinq derniers matchs d'une équipe.
     """
     fixtures = load_provider_result_matches(conn)
-    rows = [
-        (row["match_date"], row["match_name"], row["match_name"].split(" - ", 1)[-1],
-         row["home_score"], row["away_score"])
-        for row in []
-    ]
     # Les noms canoniques sont séparés avec le même parseur que les autres modules.
     normalized = []
     for row in fixtures:
