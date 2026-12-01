@@ -207,7 +207,7 @@ def main():
             SELECT provider, provider_match_id, competition_code, competition_name,
                    utc_date, home_team, away_team, home_score, away_score
             FROM provider_results
-            WHERE provider IN (?, ?) AND status='FINISHED'
+            WHERE provider IN (?, ?, ?) AND status='FINISHED'
         """, PROVIDERS).fetchall()
 
     fields = [
@@ -215,7 +215,7 @@ def main():
         "provider_competition", "provider_match", "provider_date", "score",
         "home_similarity", "away_similarity", "date_delta_hours",
         "candidate_score", "rank", "decision", "results_in_window",
-        "football_data_in_window", "sportscore_in_window", "squad_compatible_in_window",
+        "football_data_in_window", "sportscore_in_window", "espn_in_window", "squad_compatible_in_window",
         "team_similarity_qualified", "diagnostic_reason", "best_rejected_provider", "best_rejected_match", "best_rejected_date", "best_home_similarity", "best_away_similarity"
     ]
     candidates, unmatched, review, non_evaluable = [], [], [], []
@@ -253,7 +253,7 @@ def main():
 
         found = []
         best_rejected = None
-        results_in_window = football_data_in_window = sportscore_in_window = 0
+        results_in_window = football_data_in_window = sportscore_in_window = espn_in_window = 0
         squad_compatible_count = team_similarity_count = 0
         for r, rd in parsed_results:
             delta = abs((bd - rd).total_seconds()) / 3600
@@ -264,6 +264,8 @@ def main():
                 football_data_in_window += 1
             elif r["provider"] == "sportscore":
                 sportscore_in_window += 1
+            elif r["provider"] == "espn":
+                espn_in_window += 1
             # Ne jamais confondre première équipe, réserve, jeunes ou féminin.
             if not squad_compatible(bh, r["home_team"]) or not squad_compatible(ba, r["away_team"]):
                 continue
@@ -298,6 +300,7 @@ def main():
                 "results_in_window": results_in_window,
                 "football_data_in_window": football_data_in_window,
                 "sportscore_in_window": sportscore_in_window,
+                "espn_in_window": espn_in_window,
                 "squad_compatible_in_window": squad_compatible_count,
                 "team_similarity_qualified": team_similarity_count,
                 "diagnostic_reason": reason,
