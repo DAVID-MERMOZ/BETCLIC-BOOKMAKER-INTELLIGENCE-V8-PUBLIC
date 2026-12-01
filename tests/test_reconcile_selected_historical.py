@@ -33,10 +33,10 @@ class SelectedReconciliationTests(unittest.TestCase):
                     ("football-data.org",e["provider_id"],e["date"],e["home"],e["away"],*e["score"]))
     def tearDown(self): self.tmp.cleanup()
 
-    def test_dry_run_is_read_only_and_scoped_to_five(self):
+    def test_dry_run_is_read_only_and_scoped_to_allowlist(self):
         result=reconcile_selected(self.db)
-        self.assertEqual(result["allowlisted_matches"],5)
-        self.assertEqual(result["prediction_rows_total"],10)
+        self.assertEqual(result["allowlisted_matches"],len(ALLOWLIST))
+        self.assertEqual(result["prediction_rows_total"],2 * len(ALLOWLIST))
         self.assertEqual(result["rows_updated"],0)
         with sqlite3.connect(self.db) as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL").fetchone()[0],0)
@@ -48,11 +48,11 @@ class SelectedReconciliationTests(unittest.TestCase):
     def test_apply_updates_only_allowlisted_and_is_idempotent(self):
         with patch.dict(os.environ,{"BETCLIC_SELECTED_RECONCILIATION_APPROVED":"YES"}):
             result=reconcile_selected(self.db,apply=True)
-            self.assertEqual(result["rows_updated"],10)
+            self.assertEqual(result["rows_updated"],2 * len(ALLOWLIST))
             again=reconcile_selected(self.db,apply=True)
             self.assertEqual(again["rows_updated"],0)
         with sqlite3.connect(self.db) as c:
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL").fetchone()[0],10)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL").fetchone()[0],2 * len(ALLOWLIST))
 
     def test_any_invalid_candidate_aborts_before_any_write(self):
         with sqlite3.connect(self.db) as c:
