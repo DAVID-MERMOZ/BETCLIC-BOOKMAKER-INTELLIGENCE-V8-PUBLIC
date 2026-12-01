@@ -220,8 +220,8 @@ def evaluate(samples, market_rows):
     counts = Counter(r["outcome"] for r in samples)
     result = {"eligible_n": len(samples), "class_counts": dict(counts),
               "validation": "expanding_window_chronological_70_30"}
-    if len(samples) < MIN_TRAINING_MATCHES:
-        result["status"] = "BELOW_80_MATCH_TRAINING_THRESHOLD"
+    if len(samples) < 12:
+        result["status"] = "INSUFFICIENT_SAMPLE_FOR_WALK_FORWARD"
         return result
 
     cut = max(6, int(len(samples) * 0.70))
@@ -424,9 +424,7 @@ def build_upcoming_dataset(db_path=DB_PATH):
 
 
 def fit_final_model(samples):
-    """Entrainement pilote permis avec >=1 observation par classe.
-    La validation walk-forward reste bloquee si les classes ne sont pas disponibles dans le passe.
-    """
+    """Entrainement final autorise a partir de 80 matchs distincts et des trois classes."""
     counts = Counter(r["outcome"] for r in samples)
     if len(samples) < MIN_TRAINING_MATCHES or any(counts[c] < 1 for c in CLASSES):
         return None
