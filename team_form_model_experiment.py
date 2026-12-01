@@ -160,7 +160,11 @@ def _history_from_provider_rows(rows):
         else:
             canonical_home, canonical_away = away_key, home_key
             canonical_hg, canonical_ag = away_goals, home_goals
-        identity = (stamp.replace(second=0, microsecond=0),
+        # Les fournisseurs peuvent annoncer des coups d'envoi légèrement
+        # différents pour la même rencontre. Regrouper par jour et paire d'équipes
+        # évite de compter deux fois le même résultat. Une éventuelle double
+        # confrontation le même jour est traitée prudemment comme ambiguë.
+        identity = (stamp.replace(hour=0, minute=0, second=0, microsecond=0),
                     canonical_home, canonical_away)
         grouped[identity].add((canonical_hg, canonical_ag))
 
