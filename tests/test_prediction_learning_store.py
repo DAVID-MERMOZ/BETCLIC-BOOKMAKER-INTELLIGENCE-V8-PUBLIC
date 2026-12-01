@@ -95,7 +95,9 @@ class PublicForecastArchiveTests(unittest.TestCase):
                 "market_prob_home", "market_prob_draw", "market_prob_away",
                 "history_quality", "form_matches_home", "form_matches_away",
                 "over_2_5", "btts_yes", "market_movement_status",
-                "movement_snapshots_n", "action_status"
+                "movement_snapshots_n", "action_status", "web_research_status",
+                "web_research_triggered_moves", "web_research_checked_at_utc",
+                "web_research_findings_json"
             ]
             writer = csv.DictWriter(f, fieldnames=fields)
             writer.writeheader()
@@ -112,7 +114,11 @@ class PublicForecastArchiveTests(unittest.TestCase):
                 "form_matches_home": "5", "form_matches_away": "4",
                 "over_2_5": ".61", "btts_yes": ".58",
                 "market_movement_status": "MOVEMENT_MEASURED",
-                "movement_snapshots_n": "8", "action_status": "NO_BET_MODEL_UNVALIDATED"
+                "movement_snapshots_n": "8", "action_status": "NO_BET_MODEL_UNVALIDATED",
+                "web_research_status": "COMPLETED",
+                "web_research_triggered_moves": "HOME_PRICE_DRIFT",
+                "web_research_checked_at_utc": "2026-12-01T05:59:00+00:00",
+                "web_research_findings_json": "[{\\"title\\":\\"Team news\\",\\"source_name\\":\\"Official club\\"}]"
             })
         result = persist_and_evaluate(
             self.db, self.csv, "run-market", "2026-12-01T06:00:00+00:00")
@@ -122,7 +128,9 @@ class PublicForecastArchiveTests(unittest.TestCase):
                 SELECT market_status, market_prob_home, market_prob_draw,
                        market_prob_away, history_quality, form_matches_home,
                        over_2_5, btts_yes, market_movement_status,
-                       movement_snapshots_n, action_status, actual_outcome
+                       movement_snapshots_n, action_status, web_research_status,
+                       web_research_triggered_moves, web_research_checked_at_utc,
+                       web_research_findings_json, actual_outcome
                 FROM prediction_history WHERE match_id='market-1'
             """).fetchone()
         self.assertEqual(row[:1], ("AVAILABLE",))
@@ -136,7 +144,11 @@ class PublicForecastArchiveTests(unittest.TestCase):
         self.assertEqual(row[8], "MOVEMENT_MEASURED")
         self.assertEqual(row[9], 8)
         self.assertEqual(row[10], "NO_BET_MODEL_UNVALIDATED")
-        self.assertIsNone(row[11])
+        self.assertEqual(row[11], "COMPLETED")
+        self.assertEqual(row[12], "HOME_PRICE_DRIFT")
+        self.assertEqual(row[13], "2026-12-01T05:59:00+00:00")
+        self.assertIn("Official club", row[14])
+        self.assertIsNone(row[15])
 
 
 if __name__ == "__main__":
