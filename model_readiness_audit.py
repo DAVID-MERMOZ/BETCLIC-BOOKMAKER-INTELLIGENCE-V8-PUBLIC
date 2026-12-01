@@ -2,7 +2,8 @@
 import sqlite3
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from pathlib import Path\nfrom provider_result_training_dataset import load_provider_result_matches
+from pathlib import Path
+from provider_result_training_dataset import load_provider_result_matches
 
 DB_PATH = Path("data/betclic_history.db")
 MIN_LABELED_MATCHES = 80  # seuil de lancement du pilote experimental en collecte reelle
