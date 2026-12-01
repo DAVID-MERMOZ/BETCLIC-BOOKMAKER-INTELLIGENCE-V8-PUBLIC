@@ -175,13 +175,25 @@ def _history_from_provider_rows(rows):
     return history
 
 def load_history(conn):
-    rows = conn.execute("""
-        SELECT utc_date, home_team, away_team, home_score, away_score
-        FROM provider_results
-        WHERE status='FINISHED' AND home_score IS NOT NULL
-          AND away_score IS NOT NULL AND utc_date IS NOT NULL
-    """).fetchall()
-    return _history_from_provider_rows(rows)
+    """Charge uniquement les résultats fournisseurs reliés à une fixture unique.
+
+    Cela évite qu'un même match compte plusieurs fois ou qu'un score contradictoire
+    entre fournisseurs entre dans les cinq derniers matchs d'une équipe.
+    """
+    fixtures = load_provider_result_matches(conn)
+    rows = [
+        (row["match_date"], row["match_name"], row["match_name"].split(" - ", 1)[-1],
+         row["home_score"], row["away_score"])
+        for row in []
+    ]
+    # Les noms canoniques sont séparés avec le même parseur que les autres modules.
+    normalized = []
+    for row in fixtures:
+        home, away = split_teams(row["match_name"])
+        if home and away:
+            normalized.append((row["match_date"], home, away,
+                               row["home_score"], row["away_score"]))
+    return _history_from_provider_rows(normalized)
 
 
 def build_team_dataset(db_path=DB_PATH):
