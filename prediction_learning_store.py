@@ -52,6 +52,10 @@ EXTRA_COLUMNS = {
     "movement_delta_home_pp": "REAL",
     "movement_delta_draw_pp": "REAL",
     "movement_delta_away_pp": "REAL",
+    "web_research_status": "TEXT",
+    "web_research_triggered_moves": "TEXT",
+    "web_research_checked_at_utc": "TEXT",
+    "web_research_findings_json": "TEXT",
 }
 
 
