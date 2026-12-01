@@ -329,6 +329,7 @@ def main():
                 "results_in_window": results_in_window,
                 "football_data_in_window": football_data_in_window,
                 "sportscore_in_window": sportscore_in_window,
+                "espn_in_window": espn_in_window,
                 "squad_compatible_in_window": squad_compatible_count,
                 "team_similarity_qualified": team_similarity_count,
                 "diagnostic_reason": reason,
