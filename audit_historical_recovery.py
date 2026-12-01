@@ -40,7 +40,7 @@ def main():
             SELECT provider, provider_match_id, competition_code, competition_name,
                    utc_date, home_team, away_team, home_score, away_score, status
             FROM provider_results
-            WHERE provider IN ('football-data.org', 'sportscore')
+            WHERE provider IN ('football-data.org', 'sportscore', 'espn')
               AND upper(status)='FINISHED'
               AND home_score IS NOT NULL AND away_score IS NOT NULL
         """).fetchall()
