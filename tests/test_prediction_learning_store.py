@@ -118,7 +118,7 @@ class PublicForecastArchiveTests(unittest.TestCase):
                 "web_research_status": "COMPLETED",
                 "web_research_triggered_moves": "HOME_PRICE_DRIFT",
                 "web_research_checked_at_utc": "2026-12-01T05:59:00+00:00",
-                "web_research_findings_json": "[{\\"title\\":\\"Team news\\",\\"source_name\\":\\"Official club\\"}]"
+                "web_research_findings_json": '[{"title":"Team news","source_name":"Official club"}]'
             })
         result = persist_and_evaluate(
             self.db, self.csv, "run-market", "2026-12-01T06:00:00+00:00")
