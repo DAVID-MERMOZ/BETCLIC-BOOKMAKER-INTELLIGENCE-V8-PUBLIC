@@ -52,9 +52,9 @@ def parse_event(e):
  comp=e.get("league") or {}
  return str(e["id"]),e["date"],hn,an,hs,aws,comp.get("name")
 def fetch(slug,year,month):
- start=datetime(year,month,1,tzinfo=timezone.utc)
- end=datetime(year,month,monthrange(year,month)[1],tzinfo=timezone.utc)
- q=urllib.parse.urlencode({"dates":f"{start:%Y%m%d}-{end:%Y%m%d}","limit":1000})
+ # ESPN a retire le support des plages dates=YYYYMMDD-YYYYMMDD
+ # (HTTP 400). Le format mensuel YYYYMM reste accepte et couvre le mois.
+ q=urllib.parse.urlencode({"dates":f"{year:04d}{month:02d}","limit":1000})
  req=urllib.request.Request(f"{BASE}/{slug}/scoreboard?{q}",headers={"User-Agent":"python-urllib/3.12","Accept":"application/json"})
  with urllib.request.urlopen(req,timeout=30) as res: data=json.loads(res.read().decode("utf-8"))
  return [x for e in data.get("events",[]) if (x:=parse_event(e))]
