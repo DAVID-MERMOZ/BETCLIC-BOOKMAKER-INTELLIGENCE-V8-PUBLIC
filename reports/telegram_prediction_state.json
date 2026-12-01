@@ -1,11 +1,31 @@
 {
-  "pending": {},
-  "sources": {
+  "pending": {
     "todays_sample_predictions.csv": {
-      "match_count": 4,
-      "sent_at_utc": "2026-11-29T16:25:30.878704+00:00",
-      "signature": "40bac5b6e95bc6f91399a2519925f32fa2b900ee1be460b5eade68a05b984e14"
+      "revision": true,
+      "row_signatures": {
+        "0406762f28bd49872c17c5cdce31943fdfc025c0fb9eb2f35e92bf2b9e568201": "83c6226d186504061cd9892ff77553c9daa30e5b4a2c4c596dc1ff61b743fa05",
+        "1bfc49daa8f34c44adfae18b01f70bb0f090e39f6e88d94814186c960c018df3": "09e6260c8d54bc0762cd39bca015b58a704d16af4ef1a010e1cfae22a565b09d",
+        "209bfe0859ea62e593fb3ad48cd4ed0ec9d6542dd45f70bdfb1e0e7f760fd332": "57ddc55d7a1648d2d6ec1380c4d07393d8b648e402cb3e1b83f22154e10a65d0",
+        "2a841fcc69cef3fd36b7d2bd6e72f02189a6b9c89a6b13c8d4d77c3580b146a3": "67f363643b12ec80f319bab064f1be82eefa650309413beb2f5ec0a008d8ac48",
+        "424d37d8cef39c58ecb27fee89b27d14a37c5cbc05cf3a2de3be94313860f5bc": "a2c27949a11fce1756e98e2a346ebc10871403ba0dc7aa61e1f8bf81406765c7",
+        "475b414976311d259e3fec74bf64fb2fad848a4484c44df8c229903825597636": "42b0f489121d7dd07cf96dc208e490552d1f54a8646710d18d66fbb1d4f95ff9",
+        "4eb78f58d90fbc0947bb48620da14474c0081211090ddfb87b53c44276d40146": "fc460ffc76ec89209671406f9b22d1d85a8af870751ec9a9b0801cfe45cbbada",
+        "8f09389629999b79dcb4ea6586cb1ca0d5c30a51a536a15c7388ff3b1c85e0ea": "3db194668fdf2408f3b5934ca887dd8c7ad68aa4789dd927a9fe56902de0b20b",
+        "c1402db30757e0f5a7c8bb83e8b3c5d68964e09d36087b18220726618b3c1441": "f49c250588d5702a2eba39791b9fdc414306d3b5681e8f60a57e25ea7ed290b4",
+        "e5a7a647ecae577c6aca50bb909ed6c982be9202b1a44838941d69971bd6f67e": "cf518d16fe3c3abb11bddb9fc15409a37945002509a25a98d14d45e252c60c24"
+      },
+      "sent_parts": [],
+      "signature": "711c3ecb5b3ce21608e4e64fe9f0a21c8c2218742ea5f5f217bb2e36f0259c35",
+      "total_parts": 3
     }
   },
-  "version": 2
+  "sources": {
+    "todays_sample_predictions.csv": {
+      "legacy_signature": "40bac5b6e95bc6f91399a2519925f32fa2b900ee1be460b5eade68a05b984e14",
+      "match_count": 4,
+      "predictions": {},
+      "sent_at_utc": "2026-11-29T16:25:30.878704+00:00"
+    }
+  },
+  "version": 3
 }
