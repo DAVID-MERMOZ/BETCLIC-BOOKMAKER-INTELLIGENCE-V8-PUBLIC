@@ -130,14 +130,15 @@ def team_prior_match_count(history, team, kickoff):
 
 
 def _history_from_provider_rows(rows):
-    """Nettoie l'historique multi-fournisseurs avant tout calcul de forme.
+    """Déduplique les sources et exclut les scores contradictoires.
 
-    Une rencontre identique fournie par deux sources ne doit compter qu'une fois.
-    Les rencontres entre catégories d'effectifs incompatibles (senior/femmes,
-    senior/jeunes, etc.) sont écartées pour éviter de contaminer la forme d'un club.
+    L'identité d'un match est fondée sur l'heure, les deux équipes et leur
+    profil d'effectif. Les buts sont remis dans un ordre canonique domicile/
+    extérieur pour reconnaître une même rencontre même si un fournisseur
+    inverse l'ordre des équipes. Si les scores divergent, la rencontre entière
+    est exclue de l'historique de forme.
     """
-    history = []
-    seen = set()
+    grouped = defaultdict(set)
     for date, home, away, hg, ag in rows:
         stamp = parse_utc(date)
         if stamp is None or not home or not away:
@@ -151,18 +152,27 @@ def _history_from_provider_rows(rows):
         if home_goals < 0 or away_goals < 0:
             continue
         home_key, away_key = team_key(home), team_key(away)
-        # Identité indépendante du fournisseur et de l'ordre domicile/extérieur.
-        # Les buts restent associés à leur équipe pour reconnaître un doublon inversé.
-        team_scores = tuple(sorted(((home_key, home_goals), (away_key, away_goals))))
-        identity = (stamp.replace(second=0, microsecond=0), team_scores)
-        if identity in seen:
+        if home_key == away_key:
             continue
-        seen.add(identity)
-        history.append({"date": stamp, "home": home_key, "away": away_key,
-                        "hg": home_goals, "ag": away_goals})
-    history.sort(key=lambda r: r["date"])
-    return history
+        if home_key < away_key:
+            canonical_home, canonical_away = home_key, away_key
+            canonical_hg, canonical_ag = home_goals, away_goals
+        else:
+            canonical_home, canonical_away = away_key, home_key
+            canonical_hg, canonical_ag = away_goals, home_goals
+        identity = (stamp.replace(second=0, microsecond=0),
+                    canonical_home, canonical_away)
+        grouped[identity].add((canonical_hg, canonical_ag))
 
+    history = []
+    for (stamp, home_key, away_key), score_pairs in grouped.items():
+        if len(score_pairs) != 1:
+            continue
+        hg, ag = next(iter(score_pairs))
+        history.append({"date": stamp, "home": home_key, "away": away_key,
+                        "hg": hg, "ag": ag})
+    history.sort(key=lambda row: row["date"])
+    return history
 
 def load_history(conn):
     rows = conn.execute("""
