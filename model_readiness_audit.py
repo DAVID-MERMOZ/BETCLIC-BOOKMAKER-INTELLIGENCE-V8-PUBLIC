@@ -123,8 +123,8 @@ def audit_model_readiness(db_path=DB_PATH, min_labeled_matches=MIN_LABELED_MATCH
     ready = labeled_matches >= min_labeled_matches and len(matches_with_pre_match_odds) >= min_labeled_matches
 
     return {
-        "confirmed_links": len(links),
-        "unique_confirmed_matches": len(grouped_links),
+        "provider_result_fixture_candidates": len(provider_fixtures),
+        "unique_labeled_matches": len(grouped_links),
         "labeled_matches": labeled_matches,
         "invalid_labels": invalid_labels,
         "invalid_dates": invalid_dates,
