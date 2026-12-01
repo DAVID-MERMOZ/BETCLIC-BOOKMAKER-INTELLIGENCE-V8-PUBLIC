@@ -82,15 +82,19 @@ jobs:
         run: python team_form_model_experiment.py
 
       - name: Generer les predictions echantillon des matchs du jour
+        if: hashFiles('artifacts/team_form_model.joblib') != ''
         run: python daily_fixture_sample.py
 
       - name: Detecter les changements de cotes sans modifier la base
+        if: hashFiles('artifacts/team_form_model.joblib') != ''
         run: python lightweight_change_collector.py
 
       - name: Actualiser les probabilites de marche des matchs affectes
+        if: hashFiles('artifacts/team_form_model.joblib') != ''
         run: python targeted_market_refresh.py
 
       - name: Notifier le nouvel echantillon de predictions sur Telegram
+        if: hashFiles('artifacts/team_form_model.joblib') != ''
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
