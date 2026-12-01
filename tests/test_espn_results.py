@@ -1,5 +1,6 @@
 import unittest
-from datetime import datetime, timezone\nfrom espn_results import map_league, parse_event, months_in_window
+from datetime import datetime, timezone
+from espn_results import map_league, parse_event, months_in_window
 
 class ESPNResultsTests(unittest.TestCase):
     def test_month_window_includes_12_month_lookback_and_wraps_year(self):
