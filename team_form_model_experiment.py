@@ -175,20 +175,23 @@ def _history_from_provider_rows(rows):
     return history
 
 def load_history(conn):
-    """Charge uniquement les résultats fournisseurs reliés à une fixture unique.
+    """Charge l'historique global des résultats fournisseurs terminés.
 
-    Cela évite qu'un même match compte plusieurs fois ou qu'un score contradictoire
-    entre fournisseurs entre dans les cinq derniers matchs d'une équipe.
+    Les résultats bruts servent uniquement aux variables de forme antérieures.
+    Ils ne deviennent pas des labels Betclic : les labels d'entraînement restent
+    limités aux fixtures canoniques rapprochées sans ambiguïté par le crosswalk.
+    Les doublons inter-fournisseurs sont regroupés par date et paire d'équipes;
+    tout désaccord de score exclut la rencontre de l'historique.
     """
-    fixtures = load_provider_result_matches(conn)
-    # Les noms canoniques sont séparés avec le même parseur que les autres modules.
-    normalized = []
-    for row in fixtures:
-        home, away = split_teams(row["match_name"])
-        if home and away:
-            normalized.append((row["match_date"], home, away,
-                               row["home_score"], row["away_score"]))
-    return _history_from_provider_rows(normalized)
+    rows = conn.execute("""
+        SELECT utc_date, home_team, away_team, home_score, away_score
+        FROM provider_results
+        WHERE upper(status)='FINISHED'
+          AND utc_date IS NOT NULL
+          AND home_team IS NOT NULL AND away_team IS NOT NULL
+          AND home_score IS NOT NULL AND away_score IS NOT NULL
+    """).fetchall()
+    return _history_from_provider_rows(rows)
 
 
 def build_team_dataset(db_path=DB_PATH):
@@ -201,13 +204,9 @@ def build_team_dataset(db_path=DB_PATH):
     path = Path(db_path)
     with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
         fixtures = load_provider_result_matches(conn)
-        history_rows = []
-        for fixture in fixtures:
-            home, away = split_teams(fixture["match_name"])
-            if home and away:
-                history_rows.append((fixture["match_date"], home, away,
-                                     fixture["home_score"], fixture["away_score"]))
-        history = _history_from_provider_rows(history_rows)
+        # Historique fournisseur global pour les variables de forme;
+        # les étiquettes restent exclusivement les fixtures canoniques ci-dessus.
+        history = load_history(conn)
 
     samples = []
     rejected = defaultdict(int)
