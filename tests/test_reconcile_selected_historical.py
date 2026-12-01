@@ -8,6 +8,7 @@ from unittest.mock import patch
 from reconcile_selected_historical import ALLOWLIST, reconcile_selected
 
 class SelectedReconciliationTests(unittest.TestCase):
+    # Expectations follow the complete reviewed allowlist, currently ten fixtures.
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.db=Path(self.tmp.name)/"history.db"
