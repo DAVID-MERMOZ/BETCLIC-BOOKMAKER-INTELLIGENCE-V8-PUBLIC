@@ -86,5 +86,58 @@ class PublicForecastArchiveTests(unittest.TestCase):
         self.assertEqual(source_rows, 1)
 
 
+    def test_archives_market_and_goal_probabilities_without_result_labels(self):
+        with self.csv.open("w", newline="", encoding="utf-8") as f:
+            fields = [
+                "match_id", "match_name", "kickoff_utc", "prediction",
+                "prob_home", "prob_draw", "prob_away", "model_status",
+                "competition_name", "market_status", "market_snapshot_utc",
+                "market_prob_home", "market_prob_draw", "market_prob_away",
+                "history_quality", "form_matches_home", "form_matches_away",
+                "over_2_5", "btts_yes", "market_movement_status",
+                "movement_snapshots_n", "action_status"
+            ]
+            writer = csv.DictWriter(f, fieldnames=fields)
+            writer.writeheader()
+            writer.writerow({
+                "match_id": "market-1", "match_name": "Gamma - Delta",
+                "kickoff_utc": "2026-12-02T18:00:00+00:00",
+                "prediction": "DRAW", "prob_home": ".30",
+                "prob_draw": ".40", "prob_away": ".30",
+                "model_status": "EXPERIMENTAL_NOT_VALIDATED",
+                "competition_name": "Test League", "market_status": "AVAILABLE",
+                "market_snapshot_utc": "2026-12-01T05:55:00+00:00",
+                "market_prob_home": ".35", "market_prob_draw": ".32",
+                "market_prob_away": ".33", "history_quality": "STANDARD_3_PLUS",
+                "form_matches_home": "5", "form_matches_away": "4",
+                "over_2_5": ".61", "btts_yes": ".58",
+                "market_movement_status": "MOVEMENT_MEASURED",
+                "movement_snapshots_n": "8", "action_status": "NO_BET_MODEL_UNVALIDATED"
+            })
+        result = persist_and_evaluate(
+            self.db, self.csv, "run-market", "2026-12-01T06:00:00+00:00")
+        self.assertEqual(result["inserted"], 1)
+        with sqlite3.connect(self.db) as conn:
+            row = conn.execute("""
+                SELECT market_status, market_prob_home, market_prob_draw,
+                       market_prob_away, history_quality, form_matches_home,
+                       over_2_5, btts_yes, market_movement_status,
+                       movement_snapshots_n, action_status, actual_outcome
+                FROM prediction_history WHERE match_id='market-1'
+            """).fetchone()
+        self.assertEqual(row[:1], ("AVAILABLE",))
+        self.assertAlmostEqual(row[1], .35)
+        self.assertAlmostEqual(row[2], .32)
+        self.assertAlmostEqual(row[3], .33)
+        self.assertEqual(row[4], "STANDARD_3_PLUS")
+        self.assertEqual(row[5], 5)
+        self.assertAlmostEqual(row[6], .61)
+        self.assertAlmostEqual(row[7], .58)
+        self.assertEqual(row[8], "MOVEMENT_MEASURED")
+        self.assertEqual(row[9], 8)
+        self.assertEqual(row[10], "NO_BET_MODEL_UNVALIDATED")
+        self.assertIsNone(row[11])
+
+
 if __name__ == "__main__":
     unittest.main()
