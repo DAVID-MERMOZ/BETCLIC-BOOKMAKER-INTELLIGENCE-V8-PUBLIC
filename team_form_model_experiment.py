@@ -200,8 +200,14 @@ def build_team_dataset(db_path=DB_PATH):
     """
     path = Path(db_path)
     with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
-        history = load_history(conn)
         fixtures = load_provider_result_matches(conn)
+        history_rows = []
+        for fixture in fixtures:
+            home, away = split_teams(fixture["match_name"])
+            if home and away:
+                history_rows.append((fixture["match_date"], home, away,
+                                     fixture["home_score"], fixture["away_score"]))
+        history = _history_from_provider_rows(history_rows)
 
     samples = []
     rejected = defaultdict(int)
