@@ -28,6 +28,13 @@ class TeamFormTests(unittest.TestCase):
         self.assertEqual(history[0]["away"], team_key("Beta FC"))
         self.assertEqual((history[0]["hg"], history[0]["ag"]), (2, 1))
 
+    def test_history_excludes_conflicting_scores_across_providers(self):
+        rows = [
+            ("2026-11-01T15:00:00Z", "Alpha FC", "Beta FC", 2, 1),
+            ("2026-11-01T15:00:20Z", "Alpha", "Beta", 0, 1),
+        ]
+        self.assertEqual(_history_from_provider_rows(rows), [])
+
     def test_history_excludes_incompatible_squad_categories(self):
         rows = [
             ("2026-11-01T15:00:00Z", "Sturm Graz", "Heart of Midlothian Women", 2, 0),
