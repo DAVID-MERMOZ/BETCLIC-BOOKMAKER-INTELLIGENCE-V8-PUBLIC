@@ -226,9 +226,9 @@ class TeamFormTests(unittest.TestCase):
         self.assertEqual(simultaneous["train_n"], 10)
         self.assertEqual(result["walk_forward_predictions_n"], 5)
 
-    def test_final_pilot_model_accepts_singleton_class_without_claiming_cv(self):
+    def test_final_pilot_model_requires_80_matches_and_accepts_singleton_class(self):
         rows = []
-        outcomes = ["HOME"] + ["DRAW"] * 9 + ["AWAY"] * 5
+        outcomes = ["HOME"] + ["DRAW"] * 49 + ["AWAY"] * 30
         for i, outcome in enumerate(outcomes):
             rows.append({
                 "match_id": str(i),
@@ -241,6 +241,15 @@ class TeamFormTests(unittest.TestCase):
         self.assertEqual(set(model.classes_), set(CLASSES))
         probabilities = model.predict_proba([[1.0] * 8])[0]
         self.assertAlmostEqual(float(sum(probabilities)), 1.0, places=6)
+
+    def test_final_pilot_model_rejects_79_matches(self):
+        rows = [{
+            "match_id": str(i),
+            "kickoff": datetime(2026, 1, 1, tzinfo=timezone.utc)
+                       + timedelta(days=i),
+            "outcome": CLASSES[i % 3], "features": [float(i)] * 8,
+        } for i in range(79)]
+        self.assertIsNone(fit_final_model(rows))
 
     def test_final_pilot_model_rejects_missing_class(self):
         rows = [{
