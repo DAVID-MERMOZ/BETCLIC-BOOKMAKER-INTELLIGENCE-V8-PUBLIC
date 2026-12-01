@@ -178,6 +178,9 @@ jobs:
       - name: Collecter les resultats SportScore (football, lecture par date)
         run: python sportscore_results.py
 
+      - name: Collecter les resultats historiques ESPN sur les competitions archivees
+        run: python espn_results.py
+
       # Le registre nominatif est conserve uniquement dans le depot prive.
       - name: Restaurer le registre prive de validation humaine
         env:
