@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from model_readiness_audit import audit_model_readiness, MIN_LABELED_MATCHES, MIN_PRODUCTION_MATCHES
+from model_readiness_audit import audit_model_readiness, MIN_LABELED_MATCHES, MIN_LAUNCH_MATCHES, MIN_PRODUCTION_MATCHES
 
 
 class ModelReadinessAuditTests(unittest.TestCase):
@@ -34,7 +34,7 @@ class ModelReadinessAuditTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_default_threshold_is_experimental_launch_30_matches(self):
-        self.assertEqual(MIN_LABELED_MATCHES, 30)
+        self.assertEqual(MIN_LABELED_MATCHES, 80)\n        self.assertEqual(MIN_LAUNCH_MATCHES, 80)
 
     def test_production_threshold_is_separate_and_requires_200_matches(self):
         self.assertEqual(MIN_PRODUCTION_MATCHES, 200)
@@ -43,9 +43,9 @@ class ModelReadinessAuditTests(unittest.TestCase):
         self.assertEqual(result["launch_status"], "COLLECTING_BELOW_EXPERIMENTAL_LAUNCH_THRESHOLD")
         self.assertEqual(result["production_status"], "ROBUST_VALIDATION_SAMPLE_INSUFFICIENT")
 
-    def test_launch_threshold_is_30_matches_with_pre_match_odds(self):
+    def test_launch_threshold_is_80_matches_with_pre_match_odds(self):
         with sqlite3.connect(self.db) as conn:
-            for i in range(2, 31):
+            for i in range(2, 81):
                 match_id = f"m{i}"
                 conn.execute("INSERT INTO matches VALUES (?, ?)", (match_id, "2026-01-01T20:00:00Z"))
                 conn.execute("INSERT INTO validated_match_links VALUES (?, 1, 0, 'CONFIRMED')", (match_id,))
@@ -55,8 +55,8 @@ class ModelReadinessAuditTests(unittest.TestCase):
                     (match_id, "Away", 4.0, "2026-01-01T18:00:00Z"),
                 ])
         result = audit_model_readiness(self.db)
-        self.assertEqual(result["labeled_matches"], 30)
-        self.assertEqual(result["matches_with_pre_match_odds"], 30)
+        self.assertEqual(result["labeled_matches"], 80)
+        self.assertEqual(result["matches_with_pre_match_odds"], 80)
         self.assertEqual(result["launch_status"], "LAUNCH_ALLOWED_EXPERIMENTAL")
         self.assertEqual(result["production_status"], "ROBUST_VALIDATION_SAMPLE_INSUFFICIENT")
 
