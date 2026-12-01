@@ -606,6 +606,8 @@ def main():
     market_rows, market_diag = build_dataset()
     print("=== MODELE FORME DES EQUIPES - PILOTE SUR TOUT L'ECHANTILLON ===")
     print("Echantillons admissibles :", len(samples))
+    source_counts = Counter(source for row in samples for source in row.get("result_sources", []))
+    print("Sources des resultats admissibles :", dict(sorted(source_counts.items())))
     print("Rejets agreges :", rejected)
     print("Diagnostic marche :", market_diag)
     result = evaluate(samples, market_rows)
