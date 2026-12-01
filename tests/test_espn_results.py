@@ -1,7 +1,23 @@
 import unittest
-from espn_results import map_league, parse_event
+from datetime import datetime, timezone\nfrom espn_results import map_league, parse_event, months_in_window
 
 class ESPNResultsTests(unittest.TestCase):
+    def test_month_window_includes_12_month_lookback_and_wraps_year(self):
+        target = datetime(2026, 1, 15, tzinfo=timezone.utc)
+        self.assertEqual(
+            months_in_window(target),
+            [(2025, 1), (2025, 2), (2025, 3), (2025, 4), (2025, 5),
+             (2025, 6), (2025, 7), (2025, 8), (2025, 9), (2025, 10),
+             (2025, 11), (2025, 12), (2026, 1)],
+        )
+
+    def test_month_window_deduplicates_shared_fixture_months(self):
+        target = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        months = months_in_window(target)
+        self.assertEqual(len(months), 13)
+        self.assertEqual(len(set(months)), 13)
+        self.assertEqual(months[-1], (2026, 12))
+
     def test_maps_supported_archive_competitions(self):
         self.assertEqual(map_league("UEFA Champions League"), "uefa.champions")
         self.assertEqual(map_league("Premier League"), "eng.1")
