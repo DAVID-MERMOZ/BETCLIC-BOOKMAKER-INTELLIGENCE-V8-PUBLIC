@@ -20,6 +20,7 @@ from odds_movement import summarize_1x2_movement
 from odds_news_research import research_match_news
 from prediction_feedback_learning import apply_calibrator, load_and_fit
 from prediction_history import ensure_schema as ensure_prediction_history_schema
+from provider_result_training_dataset import load_provider_result_matches
 
 
 def team_key(name):
@@ -33,6 +34,7 @@ PREDICTIONS_PATH = Path("reports/team_form_predictions.csv")
 MODEL_PATH = Path("artifacts/team_form_model.joblib")
 ROLLING_N = 5
 MIN_PRIOR_MATCHES = 3
+MIN_TRAINING_MATCHES = 80
 MIN_CLASS_COUNT_FOR_LOO = 2
 PREMATCH_TIMEZONE = ZoneInfo("Africa/Douala")
 
@@ -173,22 +175,23 @@ def load_history(conn):
 
 
 def build_team_dataset(db_path=DB_PATH):
+    """Construit les labels depuis les scores fournisseurs reliés sans ambiguïté.
+
+    Contrairement à l'ancien chemin, les résultats récupérés via les fournisseurs
+    n'ont pas besoin d'être re-saisis comme validations humaines. Les cotes et
+    les features restent rattachées à l'identifiant canonique Betclic.
+    """
     path = Path(db_path)
     with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as conn:
         history = load_history(conn)
-        links = conn.execute("""
-            SELECT l.betclic_match_id, l.home_score, l.away_score,
-                   m.match_name, m.match_date
-            FROM validated_match_links l JOIN matches m
-              ON m.match_id=l.betclic_match_id
-            WHERE l.validation_status='CONFIRMED'
-        """).fetchall()
+        fixtures = load_provider_result_matches(conn)
 
     samples = []
     rejected = defaultdict(int)
-    for match_id, hs, aws, name, match_date in links:
-        kickoff = parse_utc(match_date)
-        home, away = split_teams(name)
+    for fixture in fixtures:
+        kickoff = parse_utc(fixture["match_date"])
+        home, away = split_teams(fixture["match_name"])
+        hs, aws = fixture["home_score"], fixture["away_score"]
         if kickoff is None or not home or not away:
             rejected["invalid_fixture"] += 1
             continue
@@ -197,26 +200,13 @@ def build_team_dataset(db_path=DB_PATH):
         if home_form is None or away_form is None:
             rejected["insufficient_prior_form"] += 1
             continue
-        if not isinstance(hs, int) or not isinstance(aws, int) or hs < 0 or aws < 0:
-            rejected["invalid_label"] += 1
-            continue
         outcome = "HOME" if hs > aws else "AWAY" if hs < aws else "DRAW"
-        samples.append({"match_id": str(match_id), "kickoff": kickoff,
-                        "outcome": outcome, "features": team_form_features(history, home, kickoff, "HOME") + team_form_features(history, away, kickoff, "AWAY")})
-    by_id = {}
-    conflicted = set()
-    for row in samples:
-        mid = row["match_id"]
-        if mid in conflicted:
-            continue
-        previous = by_id.get(mid)
-        if previous and previous["outcome"] != row["outcome"]:
-            rejected["conflicting_duplicate_label"] += 1
-            by_id.pop(mid, None)
-            conflicted.add(mid)
-        elif previous is None:
-            by_id[mid] = row
-    return sorted(by_id.values(), key=lambda r: r["kickoff"]), dict(rejected)
+        samples.append({"match_id": fixture["match_id"], "kickoff": kickoff,
+                        "outcome": outcome,
+                        "features": team_form_features(history, home, kickoff, "HOME")
+                                    + team_form_features(history, away, kickoff, "AWAY"),
+                        "result_sources": fixture["providers"]})
+    return sorted(samples, key=lambda r: (r["kickoff"], r["match_id"])), dict(rejected)
 
 
 def make_model():
@@ -230,8 +220,8 @@ def evaluate(samples, market_rows):
     counts = Counter(r["outcome"] for r in samples)
     result = {"eligible_n": len(samples), "class_counts": dict(counts),
               "validation": "expanding_window_chronological_70_30"}
-    if len(samples) < 12:
-        result["status"] = "INSUFFICIENT_SAMPLE_FOR_WALK_FORWARD"
+    if len(samples) < MIN_TRAINING_MATCHES:
+        result["status"] = "BELOW_80_MATCH_TRAINING_THRESHOLD"
         return result
 
     cut = max(6, int(len(samples) * 0.70))
@@ -438,7 +428,7 @@ def fit_final_model(samples):
     La validation walk-forward reste bloquee si les classes ne sont pas disponibles dans le passe.
     """
     counts = Counter(r["outcome"] for r in samples)
-    if len(samples) < 6 or any(counts[c] < 1 for c in CLASSES):
+    if len(samples) < MIN_TRAINING_MATCHES or any(counts[c] < 1 for c in CLASSES):
         return None
     model = make_model()
     model.fit([r["features"] for r in samples], [r["outcome"] for r in samples])
@@ -458,7 +448,7 @@ def load_history_from_db(db_path):
 def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     model = fit_final_model(samples)
     if model is None:
-        print("ENTRAINEMENT FINAL NON EXECUTE : une classe est absente ou echantillon trop petit.")
+        print(f"ENTRAINEMENT FINAL NON EXECUTE : {MIN_TRAINING_MATCHES} matchs distincts minimum requis et une observation par classe.")
         return False
     counts = Counter(r["outcome"] for r in samples)
     pilot_status = ("EXPERIMENTAL_SINGLETON_CLASS_NO_CV"
