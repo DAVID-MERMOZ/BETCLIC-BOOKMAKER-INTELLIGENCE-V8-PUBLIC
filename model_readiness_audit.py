@@ -2,11 +2,11 @@
 import sqlite3
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path\nfrom provider_result_training_dataset import load_provider_result_matches
 
 DB_PATH = Path("data/betclic_history.db")
-MIN_LABELED_MATCHES = 30  # seuil de lancement du pilote experimental en collecte reelle
-MIN_LAUNCH_MATCHES = 30  # lancement autorise, sans pretendre a une validation statistique
+MIN_LABELED_MATCHES = 80  # seuil de lancement du pilote experimental en collecte reelle
+MIN_LAUNCH_MATCHES = 80  # lancement autorise, sans pretendre a une validation statistique
 MIN_PRODUCTION_MATCHES = 200  # objectif ulterieur de validation statistique robuste
 
 
@@ -37,13 +37,9 @@ def audit_model_readiness(db_path=DB_PATH, min_labeled_matches=MIN_LABELED_MATCH
         if missing:
             raise RuntimeError("Tables requises absentes : " + ", ".join(sorted(missing)))
 
-        links = conn.execute("""
-            SELECT l.betclic_match_id, l.home_score, l.away_score, m.match_date
-            FROM validated_match_links l
-            JOIN matches m ON m.match_id = l.betclic_match_id
-            WHERE l.validation_status = 'CONFIRMED'
-            ORDER BY l.betclic_match_id
-        """).fetchall()
+        provider_fixtures = load_provider_result_matches(conn)
+        links = [(row["match_id"], row["home_score"], row["away_score"], row["match_date"])
+                 for row in provider_fixtures]
 
         odds_by_match = defaultdict(list)
         if links:
