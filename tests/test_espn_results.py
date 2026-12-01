@@ -1,6 +1,8 @@
 import unittest
 from datetime import datetime, timezone
-from espn_results import map_league, parse_event, months_in_window
+from unittest.mock import patch
+from io import BytesIO
+from espn_results import map_league, parse_event, months_in_window, fetch
 
 class ESPNResultsTests(unittest.TestCase):
     def test_month_window_includes_12_month_lookback_and_wraps_year(self):
@@ -18,6 +20,26 @@ class ESPNResultsTests(unittest.TestCase):
         self.assertEqual(len(months), 13)
         self.assertEqual(len(set(months)), 13)
         self.assertEqual(months[-1], (2026, 12))
+
+
+    def test_fetch_uses_supported_month_parameter_not_date_range(self):
+        class Response(BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.close()
+
+        captured = {}
+        def fake_urlopen(request, timeout):
+            captured["url"] = request.full_url
+            captured["timeout"] = timeout
+            return Response(b'{"events": []}')
+
+        with patch("espn_results.urllib.request.urlopen", side_effect=fake_urlopen):
+            self.assertEqual(fetch("eng.1", 2025, 11), [])
+        self.assertIn("dates=202511", captured["url"])
+        self.assertNotIn("20251101-", captured["url"])
+        self.assertEqual(captured["timeout"], 30)
 
     def test_maps_supported_archive_competitions(self):
         self.assertEqual(map_league("UEFA Champions League"), "uefa.champions")
