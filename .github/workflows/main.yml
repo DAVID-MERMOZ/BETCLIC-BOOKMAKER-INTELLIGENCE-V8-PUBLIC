@@ -11,7 +11,6 @@ on:
       - "dashboard.py"
       - "requirements.txt"
       - "README.md"
-      - ".github/workflows/main.yml"
       - ".github/workflows/pilot-validation.yml"
       - "database_diagnostic.py"
       - "odds_analysis.py"
