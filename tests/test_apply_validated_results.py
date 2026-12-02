@@ -264,5 +264,70 @@ class ApplyValidatedResultsTests(unittest.TestCase):
             self.assertIsNone(table)
             self.assertFalse(export.exists())
 
+    def test_corrects_manual_seattle_score_and_preserves_existing_confirmed_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db, registry, export = root/"history.db", root/"registry.csv", root/"validated.csv"
+            with sqlite3.connect(db) as conn:
+                conn.execute("""CREATE TABLE provider_results (
+                    provider TEXT, provider_match_id TEXT, home_score INTEGER,
+                    away_score INTEGER, score_json TEXT,
+                    PRIMARY KEY(provider, provider_match_id))""")
+                conn.execute(
+                    "INSERT INTO provider_results VALUES (?, ?, ?, ?, ?)",
+                    ("sportscore", "vjxm8ghk4ellr6o", 3, 5, "{}"),
+                )
+                apply_module._create_validation_table(conn)
+                conn.execute("""INSERT INTO validated_match_links (
+                    candidate_id, betclic_match_id, betclic_match, betclic_date,
+                    provider, provider_match_id, provider_competition, provider_match,
+                    provider_date, home_score, away_score, validation_status,
+                    validated_by, validated_at, validation_notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?)""", (
+                    "candidate-seattle", "betclic-seattle", "Home - Away", "2026-11-22",
+                    "sportscore", "vjxm8ghk4ellr6o", "MLS", "Home - Away",
+                    "2026-11-22", 1, 1, "manual_source_review",
+                    "2026-11-22T05:37:45Z", "Official source: https://example.org/score",
+                ))
+            fields = [
+                "candidate_id", "betclic_match_id", "betclic_match", "betclic_date",
+                "provider", "provider_match_id", "provider_competition", "provider_match",
+                "provider_date", "score", "validation_status", "validated_by",
+                "validated_at", "validation_notes",
+            ]
+            with registry.open("w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                writer.writerow({
+                    "candidate_id": "candidate-seattle", "betclic_match_id": "betclic-seattle",
+                    "betclic_match": "Home - Away", "betclic_date": "2026-11-22",
+                    "provider": "sportscore", "provider_match_id": "vjxm8ghk4ellr6o",
+                    "provider_competition": "MLS", "provider_match": "Home - Away",
+                    "provider_date": "2026-11-22", "score": "1-1",
+                    "validation_status": "CONFIRMED", "validated_by": "manual_source_review",
+                    "validated_at": "2026-11-22T05:37:45Z",
+                    "validation_notes": "Official source: https://example.org/score",
+                })
+            self.assertEqual(apply_module.apply(db, registry, export), 0)
+            with sqlite3.connect(db) as conn:
+                provider = conn.execute(
+                    "SELECT home_score, away_score FROM provider_results"
+                ).fetchone()
+                correction = conn.execute("""
+                    SELECT original_home_score, original_away_score,
+                           corrected_home_score, corrected_away_score
+                    FROM provider_result_corrections
+                """).fetchone()
+                link = conn.execute("""
+                    SELECT home_score, away_score, validated_by
+                    FROM validated_match_links WHERE candidate_id='candidate-seattle'
+                """).fetchone()
+            self.assertEqual(provider, (1, 1))
+            self.assertEqual(correction, (3, 5, 1, 1))
+            self.assertEqual(link, (1, 1, "manual_source_review"))
+            with export.open(newline="", encoding="utf-8-sig") as stream:
+                self.assertEqual(len(list(csv.DictReader(stream))), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
