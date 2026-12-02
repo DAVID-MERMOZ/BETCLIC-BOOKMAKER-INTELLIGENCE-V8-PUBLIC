@@ -49,7 +49,7 @@ TEAM_ALIASES = {
     "finlande": "finland",
     "italie": "italy",
     "islande": "iceland",
-    "corinthians": "sc corinthians paulista",
+    "corinthians": "corinthians paulista",
     "feyenoord": "feyenoord rotterdam",
     # Variantes exactes relevées dans les résultats fournisseurs de la fenêtre auditée.
     "kashiwa reysol": "kashiwa reysol",
