@@ -95,8 +95,8 @@ jobs:
             python merge_database.py /tmp/betclic_remote.db
             rm -f /tmp/betclic_remote.db /tmp/betclic_history.db.gz
             mkdir -p artifacts
-            if gh release download betclic-db-latest \\
-              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \\
+            if gh release download betclic-db-latest \
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
               --pattern "feedback_calibrator.joblib" --dir artifacts; then
               python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None; print('Calibrateur feedback prive restaure et valide.')"
             else
