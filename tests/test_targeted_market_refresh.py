@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from targeted_market_refresh import build_targeted_refresh
+from targeted_market_refresh import apply_refresh_to_daily_sample, build_targeted_refresh
 
 
 class TargetedMarketRefreshTests(unittest.TestCase):
@@ -15,6 +15,7 @@ class TargetedMarketRefreshTests(unittest.TestCase):
         self.db = root / "db.sqlite"
         self.changes = root / "changes.csv"
         self.predictions = root / "predictions.csv"
+        self.daily_predictions = root / "todays_sample_predictions.csv"
         with sqlite3.connect(self.db) as conn:
             conn.executescript("""
                 CREATE TABLE matches (
@@ -43,6 +44,53 @@ class TargetedMarketRefreshTests(unittest.TestCase):
             writer = csv.DictWriter(handle, fieldnames=["match_id", "match_name", "model_status"])
             writer.writeheader()
             writer.writerow({"match_id": "m1", "match_name": "Alpha - Beta", "model_status": "EXPERIMENTAL_NOT_VALIDATED"})
+
+    def _write_daily_sample(self, extra_rows=None):
+        fields = [
+            "match_id", "match_name", "kickoff_utc", "prediction_1x2",
+            "prob_home", "prob_draw", "prob_away",
+            "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
+            "consensus_method", "consensus_market_gap_pp", "market_status",
+            "market_snapshot_utc", "market_snapshot_age_minutes",
+            "market_prob_home", "market_prob_draw", "market_prob_away",
+            "max_abs_edge_pp", "comparison_status", "action_status",
+            "history_quality", "model_status", "probability_integrity_status",
+        ]
+        row = {
+            "match_id": "m1",
+            "match_name": "Alpha - Beta",
+            "kickoff_utc": "2026-11-24T18:00:00+00:00",
+            "prediction_1x2": "HOME",
+            "prob_home": "0.500000",
+            "prob_draw": "0.300000",
+            "prob_away": "0.200000",
+            "model_raw_prob_home": "0.600000",
+            "model_raw_prob_draw": "0.200000",
+            "model_raw_prob_away": "0.200000",
+            "consensus_method": "MODEL_ONLY_NO_FRESH_MARKET",
+            "consensus_market_gap_pp": "",
+            "market_status": "NO_COMPLETE_PREMATCH_1X2",
+            "market_snapshot_utc": "",
+            "market_snapshot_age_minutes": "",
+            "market_prob_home": "",
+            "market_prob_draw": "",
+            "market_prob_away": "",
+            "max_abs_edge_pp": "",
+            "comparison_status": "NO_MARKET",
+            "action_status": "NO_BET_MODEL_UNVALIDATED",
+            "history_quality": "STANDARD_3_PLUS",
+            "model_status": "EXPERIMENTAL_NOT_VALIDATED",
+            "probability_integrity_status": "VALID_SIMPLEX",
+        }
+        rows = [row] + list(extra_rows or [])
+        with self.daily_predictions.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def _read_daily_sample(self):
+        with self.daily_predictions.open(newline="", encoding="utf-8") as handle:
+            return list(csv.DictReader(handle))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -125,6 +173,83 @@ class TargetedMarketRefreshTests(unittest.TestCase):
         )
         self.assertEqual(rows[0]["targeted_refresh_status"], "INCOMPLETE")
         self.assertEqual(rows[0]["market_status"], "NO_COMPLETE_1X2_SNAPSHOT")
+
+    def test_fresh_refresh_updates_telegram_sample_but_preserves_raw_model_probabilities(self):
+        self._write_daily_sample()
+        db_before = self.db.read_bytes()
+        refresh_rows = build_targeted_refresh(
+            self.db, self.changes, self.predictions,
+            datetime(2026, 11, 23, 11, tzinfo=timezone.utc),
+        )
+        summary = apply_refresh_to_daily_sample(refresh_rows, self.daily_predictions)
+        row = self._read_daily_sample()[0]
+
+        self.assertEqual(summary["updated"], 1)
+        self.assertEqual(summary["invalidated"], 0)
+        self.assertEqual(db_before, self.db.read_bytes())
+        self.assertEqual(row["model_raw_prob_home"], "0.600000")
+        self.assertEqual(row["model_raw_prob_draw"], "0.200000")
+        self.assertEqual(row["model_raw_prob_away"], "0.200000")
+        self.assertEqual(row["market_status"], "AVAILABLE")
+        self.assertAlmostEqual(float(row["market_prob_home"]), 0.461538, places=5)
+        self.assertAlmostEqual(float(row["prob_home"]), 0.482308, places=5)
+        self.assertAlmostEqual(float(row["prob_draw"]), 0.291538, places=5)
+        self.assertEqual(row["prediction_1x2"], "HOME")
+        self.assertEqual(row["action_status"], "NO_BET_MODEL_UNVALIDATED")
+
+    def test_missing_post_change_snapshot_invalidates_older_daily_market(self):
+        self._write_daily_sample()
+        with self.changes.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(
+                handle, fieldnames=["match_id", "market_name", "latest_snapshot_at"]
+            )
+            writer.writeheader()
+            writer.writerow({
+                "match_id": "m1",
+                "market_name": "Résultat du match (t. rég)",
+                "latest_snapshot_at": "2026-11-23T11:30:00+00:00",
+            })
+        refresh_rows = build_targeted_refresh(
+            self.db, self.changes, self.predictions,
+            datetime(2026, 11, 23, 12, tzinfo=timezone.utc),
+        )
+        self.assertEqual(refresh_rows[0]["market_status"], "NO_COMPLETE_1X2_SNAPSHOT")
+        summary = apply_refresh_to_daily_sample(refresh_rows, self.daily_predictions)
+        row = self._read_daily_sample()[0]
+
+        self.assertEqual(summary["invalidated"], 1)
+        self.assertEqual(row["market_prob_home"], "")
+        self.assertEqual(row["market_prob_draw"], "")
+        self.assertEqual(row["market_prob_away"], "")
+        self.assertEqual(row["consensus_method"], "MODEL_ONLY_NO_FRESH_MARKET")
+        self.assertEqual(row["prob_home"], "0.600000")
+        self.assertEqual(row["comparison_status"], "NO_MARKET")
+
+    def test_stale_targeted_snapshot_clears_daily_market_probabilities(self):
+        self._write_daily_sample()
+        refresh_rows = build_targeted_refresh(
+            self.db, self.changes, self.predictions,
+            datetime(2026, 11, 24, 12, tzinfo=timezone.utc),
+        )
+        summary = apply_refresh_to_daily_sample(refresh_rows, self.daily_predictions)
+        row = self._read_daily_sample()[0]
+
+        self.assertEqual(summary["invalidated"], 1)
+        self.assertEqual(row["market_status"], "STALE_PREMATCH_1X2_SNAPSHOT")
+        self.assertEqual(row["market_prob_home"], "")
+        self.assertEqual(row["market_snapshot_age_minutes"], 1560.0)
+        self.assertEqual(row["prob_home"], "0.600000")
+
+    def test_started_or_live_targeted_match_is_removed_before_telegram(self):
+        self._write_daily_sample()
+        refresh_rows = build_targeted_refresh(
+            self.db, self.changes, self.predictions,
+            datetime(2026, 11, 24, 18, tzinfo=timezone.utc),
+        )
+        summary = apply_refresh_to_daily_sample(refresh_rows, self.daily_predictions)
+
+        self.assertEqual(summary["removed_ineligible"], 1)
+        self.assertEqual(self._read_daily_sample(), [])
 
 if __name__ == "__main__":
     unittest.main()
