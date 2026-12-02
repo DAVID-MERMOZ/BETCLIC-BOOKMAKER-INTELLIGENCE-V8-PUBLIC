@@ -140,6 +140,24 @@ def reconcile(db_path=DB_PATH, apply=False):
         1 for values in score_candidates.values() if len(values) > 1
     )
 
+    # Direct fallback: some human-confirmed Betclic fixtures have complete
+    # team/kickoff metadata but no canonical provider match row. Match those
+    # predictions directly to the confirmed fixture, still requiring ordered
+    # teams, >=95% similarity, <=6h kickoff delta, and a unique score.
+    # Duplicate provider links for the same teams/date/score collapse; score
+    # conflicts for the same fixture remain excluded.
+    direct_fixture_rows = []
+    for row in confirmed_rows:
+        link_name = row["betclic_match"] if "betclic_match" in row.keys() else ""
+        link_date = row["betclic_date"] if "betclic_date" in row.keys() else ""
+        link_home, link_away = split_teams(link_name or "")
+        link_kickoff = parse_date(link_date)
+        if link_home and link_away and link_kickoff:
+            direct_fixture_rows.append((
+                link_home, link_away, link_kickoff,
+                (int(row["home_score"]), int(row["away_score"]))
+            ))
+
     # One archived ID must describe one consistent fixture across its snapshots.
     prediction_fixtures = {}
     for row in predictions:
@@ -184,6 +202,48 @@ def reconcile(db_path=DB_PATH, apply=False):
             continue
         mapped[archive_id] = (canonical_id, scores[canonical_id])
 
+    direct_fixture_mapped = 0
+    direct_fixture_conflicts = 0
+    for archive_id, fixtures in prediction_fixtures.items():
+        if archive_id in mapped or len(fixtures) != 1 or None in fixtures:
+            continue
+        home, away, kickoff = next(iter(fixtures))
+        fixture_score_map = {}
+        for link_home, link_away, link_kickoff, score in direct_fixture_rows:
+            delta = abs((kickoff - link_kickoff).total_seconds()) / 3600
+            if delta > MAX_DELTA_HOURS:
+                continue
+            if not squad_compatible(home, link_home) or not squad_compatible(away, link_away):
+                continue
+            if similarity(home, link_home) < MIN_TEAM_SIMILARITY:
+                continue
+            if similarity(away, link_away) < MIN_TEAM_SIMILARITY:
+                continue
+            fixture_key = (
+                link_home.casefold().strip(),
+                link_away.casefold().strip(),
+                link_kickoff.date().isoformat(),
+            )
+            fixture_score_map.setdefault(fixture_key, set()).add(score)
+
+        valid_fixtures = {
+            key: next(iter(score_set))
+            for key, score_set in fixture_score_map.items()
+            if len(score_set) == 1
+        }
+        if any(len(score_set) > 1 for score_set in fixture_score_map.values()):
+            direct_fixture_conflicts += 1
+            continue
+        if len(valid_fixtures) == 1:
+            score = next(iter(valid_fixtures.values()))
+            # Store the archive ID as the evaluation target. The canonical
+            # fixture is absent by definition; the confirmed human link is
+            # the source of the verified score.
+            mapped[archive_id] = (archive_id, score)
+            direct_fixture_mapped += 1
+        elif len(valid_fixtures) > 1:
+            ambiguous += 1
+
     updated = 0
     if apply and mapped:
         with sqlite3.connect(db_path) as conn:
@@ -214,6 +274,8 @@ def reconcile(db_path=DB_PATH, apply=False):
         "confirmed_links_without_fixture_match": unmatched_confirmed_links,
         "canonical_matches_with_conflicting_confirmed_scores": conflicting_canonical_scores,
         "uniquely_mapped_prediction_match_ids": len(mapped),
+        "direct_fixture_prediction_match_ids": direct_fixture_mapped,
+        "direct_fixture_score_conflicts": direct_fixture_conflicts,
         "rows_would_be_or_were_evaluated": updated if apply else sum(
             pending_rows_by_id.get(archive_id, 0) for archive_id in mapped
         ),
