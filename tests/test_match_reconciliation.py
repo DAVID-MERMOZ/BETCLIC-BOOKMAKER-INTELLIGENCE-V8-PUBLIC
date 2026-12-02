@@ -37,8 +37,8 @@ class MatchReconciliationTests(unittest.TestCase):
                 self.assertEqual(report.norm(betclic), report.norm(provider))
 
     def test_aliases_do_not_override_women_squad_protection(self):
-        self.assertFalse(report.squad_compatible("Finlande F.", "Finland Women"))
-        self.assertFalse(report.squad_compatible("Portugal F.", "Portugal Women"))
+        self.assertFalse(report.squad_compatible("Finland Women", "Finland"))
+        self.assertFalse(report.squad_compatible("Portugal Women", "Portugal"))
 
     def test_split_teams_requires_delimited_match_name(self):
         self.assertEqual(report.split_teams("Arsenal - Chelsea"), ("Arsenal", "Chelsea"))
