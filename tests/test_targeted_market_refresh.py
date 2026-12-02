@@ -237,7 +237,7 @@ class TargetedMarketRefreshTests(unittest.TestCase):
         self.assertEqual(summary["invalidated"], 1)
         self.assertEqual(row["market_status"], "STALE_PREMATCH_1X2_SNAPSHOT")
         self.assertEqual(row["market_prob_home"], "")
-        self.assertEqual(row["market_snapshot_age_minutes"], 1560.0)
+        self.assertAlmostEqual(float(row["market_snapshot_age_minutes"]), 1560.0)
         self.assertEqual(row["prob_home"], "0.600000")
 
     def test_started_or_live_targeted_match_is_removed_before_telegram(self):

@@ -377,11 +377,12 @@ def apply_refresh_to_daily_sample(
                 })
                 consensus = market_anchored_probabilities(model_probs, market_probs)
                 canonical_stamp = snapshot_dt.isoformat()
+                previous_stamp = str(row.get("market_snapshot_utc") or "")
                 row["market_status"] = "AVAILABLE"
-                row["market_snapshot_utc"] = canonical_stamp
                 # Snapshot age is metadata; retain it when the snapshot itself is unchanged.
-                if canonical_stamp != str(row.get("market_snapshot_utc") or ""):
+                if canonical_stamp != previous_stamp:
                     row["market_snapshot_age_minutes"] = age_minutes
+                row["market_snapshot_utc"] = canonical_stamp
                 row["market_prob_home"] = round(market_probs["HOME"], 6)
                 row["market_prob_draw"] = round(market_probs["DRAW"], 6)
                 row["market_prob_away"] = round(market_probs["AWAY"], 6)
@@ -458,6 +459,8 @@ def main():
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+    daily_summary = apply_refresh_to_daily_sample(rows)
+    print("TABLEAU QUOTIDIEN TELEGRAM :", daily_summary)
     updated = sum(row["targeted_refresh_status"] == "MARKET_ONLY_UPDATED" for row in rows)
     print(f"MATCHS CIBLES : {len(rows)}")
     print(f"MARCHES 1X2 ACTUALISES : {updated}")
