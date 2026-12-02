@@ -23,13 +23,17 @@ class PublicForecastArchiveTests(unittest.TestCase):
         with self.csv.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=[
                 "match_id", "match_name", "kickoff_utc", "prediction",
-                "prob_home", "prob_draw", "prob_away", "model_status"])
+                "prob_home", "prob_draw", "prob_away",
+                "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
+                "model_status"])
             writer.writeheader()
             writer.writerow({
                 "match_id": "fresh-1", "match_name": "Alpha - Beta",
                 "kickoff_utc": "2026-11-30T18:00:00+00:00",
                 "prediction": "HOME", "prob_home": ".55",
                 "prob_draw": ".25", "prob_away": ".20",
+                "model_raw_prob_home": ".52", "model_raw_prob_draw": ".28",
+                "model_raw_prob_away": ".20",
                 "model_status": "EXPERIMENTAL"})
 
     def tearDown(self):
@@ -106,6 +110,8 @@ class PublicForecastArchiveTests(unittest.TestCase):
                 "kickoff_utc": "2026-12-02T18:00:00+00:00",
                 "prediction": "DRAW", "prob_home": ".30",
                 "prob_draw": ".40", "prob_away": ".30",
+                "model_raw_prob_home": ".28", "model_raw_prob_draw": ".42",
+                "model_raw_prob_away": ".30",
                 "model_status": "EXPERIMENTAL_NOT_VALIDATED",
                 "competition_name": "Test League", "market_status": "AVAILABLE",
                 "market_snapshot_utc": "2026-12-01T05:55:00+00:00",
@@ -126,7 +132,8 @@ class PublicForecastArchiveTests(unittest.TestCase):
         with sqlite3.connect(self.db) as conn:
             row = conn.execute("""
                 SELECT market_status, market_prob_home, market_prob_draw,
-                       market_prob_away, history_quality, form_matches_home,
+                       market_prob_away, model_raw_prob_home, model_raw_prob_draw,
+                       model_raw_prob_away, history_quality, form_matches_home,
                        over_2_5, btts_yes, market_movement_status,
                        movement_snapshots_n, action_status, web_research_status,
                        web_research_triggered_moves, web_research_checked_at_utc,
@@ -137,18 +144,21 @@ class PublicForecastArchiveTests(unittest.TestCase):
         self.assertAlmostEqual(row[1], .35)
         self.assertAlmostEqual(row[2], .32)
         self.assertAlmostEqual(row[3], .33)
-        self.assertEqual(row[4], "STANDARD_3_PLUS")
-        self.assertEqual(row[5], 5)
-        self.assertAlmostEqual(row[6], .61)
-        self.assertAlmostEqual(row[7], .58)
-        self.assertEqual(row[8], "MOVEMENT_MEASURED")
-        self.assertEqual(row[9], 8)
-        self.assertEqual(row[10], "NO_BET_MODEL_UNVALIDATED")
-        self.assertEqual(row[11], "COMPLETED")
-        self.assertEqual(row[12], "HOME_PRICE_DRIFT")
-        self.assertEqual(row[13], "2026-12-01T05:59:00+00:00")
-        self.assertIn("Official club", row[14])
-        self.assertIsNone(row[15])
+        self.assertAlmostEqual(row[4], .28)
+        self.assertAlmostEqual(row[5], .42)
+        self.assertAlmostEqual(row[6], .30)
+        self.assertEqual(row[7], "STANDARD_3_PLUS")
+        self.assertEqual(row[8], 5)
+        self.assertAlmostEqual(row[9], .61)
+        self.assertAlmostEqual(row[10], .58)
+        self.assertEqual(row[11], "MOVEMENT_MEASURED")
+        self.assertEqual(row[12], 8)
+        self.assertEqual(row[13], "NO_BET_MODEL_UNVALIDATED")
+        self.assertEqual(row[14], "COMPLETED")
+        self.assertEqual(row[15], "HOME_PRICE_DRIFT")
+        self.assertEqual(row[16], "2026-12-01T05:59:00+00:00")
+        self.assertIn("Official club", row[17])
+        self.assertIsNone(row[18])
 
 
 if __name__ == "__main__":
