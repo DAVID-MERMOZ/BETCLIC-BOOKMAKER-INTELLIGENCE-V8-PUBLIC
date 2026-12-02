@@ -5,7 +5,9 @@
       "row_signatures": {
         "a24bf2e13e289c4ffc97b17fe9df5be77a185530cf53cdeea683cdf46cefa753": "9f314cad9e41445fdd4902ed237d07ac0802bfd3ffc345b80f9c27f1ca6ae031"
       },
-      "sent_parts": [],
+      "sent_parts": [
+        0
+      ],
       "signature": "2ff7cbf726ad6ff1b3f8405881f979377027bdaac4f565438c89edbb13758aaf",
       "total_parts": 1
     }
