@@ -290,6 +290,9 @@ jobs:
       - name: Actualiser les probabilites de marche des matchs affectes
         run: python targeted_market_refresh.py
 
+      - name: Importer les anciennes predictions publiques dans la base privee
+        run: python import_public_prediction_archive.py
+
       - name: Archiver les predictions et evaluer les resultats confirmes
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -299,6 +302,9 @@ jobs:
         env:
           BETCLIC_RECONCILIATION_APPROVED: YES
         run: python reconcile_prediction_history.py --apply
+
+      - name: Entrainement controle du retour d experience sur les resultats prives confirmes
+        run: python prediction_feedback_learning.py
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
         run: python confirmed_prediction_overlap_audit.py
