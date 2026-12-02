@@ -17,7 +17,9 @@
         "e434647aeed676d647132e9c1980ff585e2472730e5750fa103a0e43ee18a090": "cdbeec977137af1a50f559417508f33eca381f96101b1619a560f5e3e341d31b",
         "f833b3cf0f886a662d7c4c33f3adb8163deef59a195d71f9d25336518bab1fd2": "6739809818053ded101a3e8d24f569d41f5cbf55ce5f9c07c3c3b4a93dfe0d74"
       },
-      "sent_parts": [],
+      "sent_parts": [
+        0
+      ],
       "signature": "01ccd3683d1a92c36884b24c7463e94174a34ba32b25cd37666ab3229b6d6656",
       "total_parts": 4
     }
