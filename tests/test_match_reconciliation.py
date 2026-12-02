@@ -31,6 +31,13 @@ class MatchReconciliationTests(unittest.TestCase):
             ("Club Bruges", "Club Brugge KV"),
             ("Celta Vigo", "RC Celta"),
             ("Isloch", "FK Isloch Minsk"),
+            ("Ironi Kiryat Shmona", "Hapoel Kiryat Shmona"),
+            ("Araz-Naxçivan PFK", "Araz Nakhchivan"),
+            ("Roma", "AS Roma"),
+            ("Finlande", "Finland"),
+            ("Italie", "Italy"),
+            ("Islande", "Iceland"),
+            ("Corinthians", "SC Corinthians Paulista"),
         ]
         for betclic, provider in pairs:
             with self.subTest(betclic=betclic, provider=provider):
