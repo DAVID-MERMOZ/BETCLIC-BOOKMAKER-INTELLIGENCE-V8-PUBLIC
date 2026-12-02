@@ -326,6 +326,42 @@ jobs:
       - name: Evaluer les predictions historiques pre-match (lecture seule)
         run: python prediction_history_evaluation.py
 
+      - name: Sauvegarder durablement la base privee avec les resultats confirmes
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -s data/betclic_history.db
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          path = Path("data/betclic_history.db")
+          with sqlite3.connect(path) as conn:
+              checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+              check = conn.execute("PRAGMA quick_check").fetchone()[0]
+              assert check == "ok", check
+              tables = {r[0] for r in conn.execute(
+                  "SELECT name FROM sqlite_master WHERE type='table'")}
+              assert "prediction_history" in tables, "prediction_history absente"
+              assert "validated_match_links" in tables, "validated_match_links absente"
+              total = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
+              evaluated = conn.execute(
+                  "SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL"
+              ).fetchone()[0]
+          print({
+              "sqlite_integrity": check,
+              "wal_checkpoint": checkpoint,
+              "prediction_snapshots": total,
+              "evaluated_snapshots": evaluated,
+              "destination": "PRIVATE_RELEASE_ONLY",
+          })
+          PY
+          gzip -n -c data/betclic_history.db > /tmp/betclic_history.db.gz
+          gh release upload betclic-db-latest /tmp/betclic_history.db.gz \
+            --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 --clobber
+          rm -f /tmp/betclic_history.db.gz
+
+
       - name: Notifier les predictions sur Telegram
         if: success()
         env:
