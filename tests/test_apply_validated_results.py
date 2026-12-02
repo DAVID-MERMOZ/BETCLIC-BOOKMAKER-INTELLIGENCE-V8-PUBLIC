@@ -195,5 +195,74 @@ class ApplyValidatedResultsTests(unittest.TestCase):
             self.assertFalse(export.exists())
 
 
+
+    def test_accepts_independently_verified_manual_result_missing_from_provider_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db, registry, export = root/"history.db", root/"registry.csv", root/"validated.csv"
+            with sqlite3.connect(db) as conn:
+                conn.execute("""CREATE TABLE provider_results (
+                    provider TEXT, provider_match_id TEXT, home_score INTEGER,
+                    away_score INTEGER, score_json TEXT)""")
+            fields = [
+                "candidate_id", "betclic_match_id", "betclic_match", "betclic_date",
+                "provider", "provider_match_id", "provider_competition", "provider_match",
+                "provider_date", "score", "validation_status", "validated_by",
+                "validated_at", "validation_notes",
+            ]
+            with registry.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                writer.writerow({
+                    "candidate_id": "manual-1", "betclic_match_id": "betclic-1",
+                    "betclic_match": "Home - Away", "provider": "espn",
+                    "provider_match_id": "401931998", "score": "0-0",
+                    "validation_status": "CONFIRMED",
+                    "validated_by": "manual_source_review",
+                    "validation_notes": "Source officielle consultée: https://example.org/match",
+                })
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
+            with sqlite3.connect(db) as conn:
+                link = conn.execute("""
+                    SELECT home_score, away_score, validated_by
+                    FROM validated_match_links WHERE candidate_id='manual-1'
+                """).fetchone()
+                provider_count = conn.execute("SELECT COUNT(*) FROM provider_results").fetchone()[0]
+            self.assertEqual(link, (0, 0, "manual_source_review"))
+            self.assertEqual(provider_count, 0)
+            with export.open(newline="", encoding="utf-8-sig") as stream:
+                self.assertEqual(len(list(csv.DictReader(stream))), 1)
+
+    def test_rejects_missing_provider_result_without_manual_source_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db, registry, export = root/"history.db", root/"registry.csv", root/"validated.csv"
+            with sqlite3.connect(db) as conn:
+                conn.execute("""CREATE TABLE provider_results (
+                    provider TEXT, provider_match_id TEXT, home_score INTEGER,
+                    away_score INTEGER, score_json TEXT)""")
+            fields = [
+                "candidate_id", "betclic_match_id", "provider", "provider_match_id",
+                "score", "validation_status", "validated_by", "validation_notes",
+            ]
+            with registry.open("w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                writer.writerow({
+                    "candidate_id": "manual-2", "betclic_match_id": "betclic-2",
+                    "provider": "espn", "provider_match_id": "missing",
+                    "score": "1-0", "validation_status": "CONFIRMED",
+                    "validated_by": "manual_source_review", "validation_notes": "",
+                })
+            with self.assertRaisesRegex(RuntimeError, "Resultat fournisseur absent"):
+                apply_module.apply(db, registry, export)
+            with sqlite3.connect(db) as conn:
+                table = conn.execute("""
+                    SELECT 1 FROM sqlite_master
+                    WHERE type='table' AND name='validated_match_links'
+                """).fetchone()
+            self.assertIsNone(table)
+            self.assertFalse(export.exists())
+
 if __name__ == "__main__":
     unittest.main()

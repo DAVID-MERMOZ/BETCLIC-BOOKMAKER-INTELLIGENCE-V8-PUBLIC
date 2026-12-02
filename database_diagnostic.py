@@ -191,13 +191,29 @@ def main():
             print(f"- Scores absents ou négatifs : {invalid_scores}")
 
             if "provider_results" in tables:
-                missing_provider = conn.execute("""
+                missing_provider_total = conn.execute("""
                     SELECT COUNT(*) FROM validated_match_links l
                     LEFT JOIN provider_results p
                       ON p.provider = l.provider
                      AND p.provider_match_id = l.provider_match_id
                     WHERE p.provider_match_id IS NULL
                 """).fetchone()[0]
+                # Les liens manuels sourcés sont acceptés sans fabriquer une
+                # ligne provider_results; seules les absences non justifiées bloquent.
+                manual_source_missing = conn.execute("""
+                    SELECT COUNT(*) FROM validated_match_links l
+                    LEFT JOIN provider_results p
+                      ON p.provider = l.provider
+                     AND p.provider_match_id = l.provider_match_id
+                    WHERE p.provider_match_id IS NULL
+                      AND l.validated_by = 'manual_source_review'
+                      AND (LOWER(COALESCE(l.validation_notes, '')) LIKE '%http://%'
+                           OR LOWER(COALESCE(l.validation_notes, '')) LIKE '%https://%')
+                """).fetchone()[0]
+                missing_provider = missing_provider_total - manual_source_missing
+                print(f"- Liens sans résultat fournisseur : {missing_provider_total}")
+                print(f"- Dont validations manuelles sourcées acceptées : {manual_source_missing}")
+                print(f"- Absences fournisseur non justifiées : {missing_provider}")
                 score_mismatches = conn.execute("""
                     SELECT COUNT(*) FROM validated_match_links l
                     JOIN provider_results p
@@ -206,7 +222,6 @@ def main():
                     WHERE l.home_score <> p.home_score
                        OR l.away_score <> p.away_score
                 """).fetchone()[0]
-                print(f"- Liens sans résultat fournisseur : {missing_provider}")
                 print(f"- Scores lien/base fournisseur divergents : {score_mismatches}")
             else:
                 missing_provider = score_mismatches = None

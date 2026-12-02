@@ -110,6 +110,7 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
 
         # Vérifier toutes les lignes et les identifiants avant toute écriture.
         seen_candidates = set()
+        validated_scores = {}
         for r in confirmed:
             required = ("candidate_id", "betclic_match_id", "provider", "provider_match_id", "score")
             if any(not (r.get(k) or "").strip() for k in required):
@@ -122,8 +123,22 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
                 WHERE provider=? AND provider_match_id=?
             """, (r["provider"], r["provider_match_id"])).fetchone()
             if score_row is None:
-                raise RuntimeError(f"Resultat fournisseur absent pour {r['provider']}:{r['provider_match_id']}")
+                # Une validation humaine sourcée peut être conservée sans créer
+                # artificiellement une ligne dans le cache du fournisseur.
+                notes = (r.get("validation_notes") or "").strip()
+                if (r.get("validated_by") != "manual_source_review"
+                        or ("http://" not in notes and "https://" not in notes)):
+                    raise RuntimeError(f"Resultat fournisseur absent pour {r['provider']}:{r['provider_match_id']}")
+                try:
+                    home_score, away_score = (int(x) for x in r["score"].split("-", 1))
+                except (TypeError, ValueError):
+                    raise RuntimeError(f"Score manuel invalide pour {r['candidate_id']}")
+                if home_score < 0 or away_score < 0:
+                    raise RuntimeError(f"Score manuel invalide pour {r['candidate_id']}")
+                validated_scores[r["candidate_id"]] = (home_score, away_score)
+                continue
             actual = f"{score_row[0]}-{score_row[1]}"
+            validated_scores[r["candidate_id"]] = (score_row[0], score_row[1])
             if actual != r["score"]:
                 raise RuntimeError(
                     f"Incoherence {r.get('betclic_match', r['betclic_match_id'])}: "
@@ -132,11 +147,7 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
 
         # Insérer des liens audités. Un fournisseur ne peut pointer que vers un match Betclic.
         for r in confirmed:
-            score_row = conn.execute("""
-                SELECT home_score, away_score FROM provider_results
-                WHERE provider=? AND provider_match_id=?
-            """, (r["provider"], r["provider_match_id"])).fetchone()
-            home_score, away_score = score_row
+            home_score, away_score = validated_scores[r["candidate_id"]]
             score = f"{home_score}-{away_score}"
             if score != r["score"]:
                 raise RuntimeError(f"Incoherence apres correction pour {r.get('betclic_match', r['betclic_match_id'])}: registre={r['score']}, DB={score}")
