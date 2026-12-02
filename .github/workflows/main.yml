@@ -220,6 +220,11 @@ jobs:
       - name: Appliquer uniquement les validations humaines explicites
         run: python apply_validated_results.py
 
+      - name: Collecter le contexte compositions et indisponibilites (optionnel)
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: python api_football_context.py
+
       - name: Executer la collecte Betclic
         timeout-minutes: 15
         run: python betclic_probe.py
@@ -241,6 +246,12 @@ jobs:
 
       - name: Evaluer le modele independant de forme des equipes
         run: python team_form_model_experiment.py
+
+      - name: Comparer le modele hybride au marche en validation chronologique
+        run: python hybrid_model_experiment.py
+
+      - name: Bloquer toute promotion non validee du modele
+        run: python model_release_gate.py
 
       - name: Enregistrer les nouvelles predictions et evaluer les scores confirmes
         env:
@@ -308,7 +319,7 @@ jobs:
         run: python reconciliation_summary.py
 
       - name: Publier les rapports et le modele experimental
-        if: always() && (hashFiles('reports/prediction_feedback_status.csv') != '' || hashFiles('reports/prediction_history_evaluation.csv') != '')
+        if: always() && (hashFiles('reports/prediction_feedback_status.csv') != '' || hashFiles('reports/prediction_history_evaluation.csv') != '' || hashFiles('reports/hybrid_market_form_experiment.json') != '')
         uses: actions/upload-artifact@v4
         with:
           name: betclic-model-and-reports-${{ github.run_id }}
@@ -317,6 +328,10 @@ jobs:
             reports/prediction_history_evaluation.csv
             reports/reconciliation_summary.json
             reports/confirmed_prediction_overlap.csv
+            reports/hybrid_market_form_experiment.json
+            reports/model_release_decision.json
+            reports/team_form_predictions.csv
+            artifacts/team_form_model.joblib
           if-no-files-found: warn
           retention-days: 30
 
