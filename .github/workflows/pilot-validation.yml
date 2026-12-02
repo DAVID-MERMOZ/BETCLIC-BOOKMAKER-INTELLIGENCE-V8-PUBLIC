@@ -84,12 +84,12 @@ jobs:
       - name: Auditer la maturite des donnees historiques (lecture seule)
         run: python model_readiness_audit.py
 
+      - name: Executer les tests
+        run: python -m unittest discover -s tests -v
+
       - name: Actualiser les fixtures et cotes Betclic avant les predictions
         timeout-minutes: 15
         run: python betclic_probe.py
-
-      - name: Executer les tests
-        run: python -m unittest discover -s tests -v
 
       - name: Entrainer le pilote sur les matchs admissibles
         run: python team_form_model_experiment.py
