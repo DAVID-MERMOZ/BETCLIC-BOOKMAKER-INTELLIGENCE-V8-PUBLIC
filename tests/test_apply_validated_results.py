@@ -308,7 +308,8 @@ class ApplyValidatedResultsTests(unittest.TestCase):
                     "validated_at": "2026-11-22T05:37:45Z",
                     "validation_notes": "Official source: https://example.org/score",
                 })
-            self.assertEqual(apply_module.apply(db, registry, export), 0)
+            # apply() returns the number of exported confirmed rows, not new inserts.
+            self.assertEqual(apply_module.apply(db, registry, export), 1)
             with sqlite3.connect(db) as conn:
                 provider = conn.execute(
                     "SELECT home_score, away_score FROM provider_results"
@@ -322,7 +323,9 @@ class ApplyValidatedResultsTests(unittest.TestCase):
                     SELECT home_score, away_score, validated_by
                     FROM validated_match_links WHERE candidate_id='candidate-seattle'
                 """).fetchone()
+                link_count = conn.execute("SELECT COUNT(*) FROM validated_match_links").fetchone()[0]
             self.assertEqual(provider, (1, 1))
+            self.assertEqual(link_count, 1)
             self.assertEqual(correction, (3, 5, 1, 1))
             self.assertEqual(link, (1, 1, "manual_source_review"))
             with export.open(newline="", encoding="utf-8-sig") as stream:
