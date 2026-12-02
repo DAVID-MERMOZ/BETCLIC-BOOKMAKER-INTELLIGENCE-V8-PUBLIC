@@ -16,6 +16,7 @@ from team_form_model_experiment import (
     load_history_from_db, split_team_keys,
 )
 from goal_markets import predict_goal_markets
+from prediction_feedback_learning import apply_calibrator, load_and_fit
 
 # Le rapport quotidien conserve les cinq derniers resultats et les sources contextuelles.
 OUT = Path("reports/todays_sample_predictions.csv")
@@ -24,8 +25,8 @@ MAX_MARKET_SNAPSHOT_AGE_MINUTES = 120
 # Garde-fou provisoire : le modele experimental ne pese que 15% face au marche.
 MODEL_BLEND_WEIGHT = 0.15
 CONSENSUS_NOTE = (
-    "Consensus indicatif 85% marche / 15% modele experimental non calibre; "
-    "probabilites brutes conservees; tout grand ecart brut reste NO BET."
+    "Consensus indicatif 85% marche / 15% modele experimental; calibrateur feedback "
+    "applique uniquement apres validation chronologique; probabilites brutes conservees."
 )
 
 
@@ -146,21 +147,25 @@ def main():
             [row["outcome"] for row in samples],
         )
 
+    # Le même calibrateur validé doit aussi alimenter le tableau Telegram.
+    # En dessous des seuils ou sans gain hors période, apply_calibrator est neutre.
+    feedback = load_and_fit(DB_PATH)
     now = datetime.now(timezone.utc)
     daily_upcoming = select_daily_fixtures(upcoming, now)
     history = load_history_from_db(DB_PATH)
     rows = []
     for fixture in daily_upcoming:
         vector = fixture["features"]
-        probs = probabilities(model, vector)
+        raw_probs = probabilities(model, vector)
+        calibrated_probs = validate_probability_map(apply_calibrator(raw_probs, feedback))
         balanced = probabilities(balanced_model, vector) if balanced_model else None
         home_key, away_key = split_team_keys(fixture["match_name"])
         goals = predict_goal_markets(history, home_key, away_key, fixture["kickoff"])
         market_fields, market_probs = extract_market_snapshot(fixture, now)
         # Le grand ecart reste mesure sur le modele brut; le consensus ne masque pas l'anomalie.
-        comparison_status = market_comparison_status(probs, market_probs)
-        consensus = market_anchored_probabilities(probs, market_probs)
-        raw_gap_pp = round(max(abs(probs[label] - market_probs[label])
+        comparison_status = market_comparison_status(calibrated_probs, market_probs)
+        consensus = market_anchored_probabilities(calibrated_probs, market_probs)
+        raw_gap_pp = round(max(abs(raw_probs[label] - market_probs[label])
             for label in CLASSES) * 100, 2) if market_probs else ""
         consensus_gap_pp = round(max(abs(consensus[label] - market_probs[label])
             for label in CLASSES) * 100, 2) if market_probs else ""
@@ -174,9 +179,14 @@ def main():
             "prob_home": round(consensus["HOME"], 6),
             "prob_draw": round(consensus["DRAW"], 6),
             "prob_away": round(consensus["AWAY"], 6),
-            "model_raw_prob_home": round(probs["HOME"], 6),
-            "model_raw_prob_draw": round(probs["DRAW"], 6),
-            "model_raw_prob_away": round(probs["AWAY"], 6),
+            "model_raw_prob_home": round(raw_probs["HOME"], 6),
+            "model_raw_prob_draw": round(raw_probs["DRAW"], 6),
+            "model_raw_prob_away": round(raw_probs["AWAY"], 6),
+            "model_calibrated_prob_home": round(calibrated_probs["HOME"], 6),
+            "model_calibrated_prob_draw": round(calibrated_probs["DRAW"], 6),
+            "model_calibrated_prob_away": round(calibrated_probs["AWAY"], 6),
+            "feedback_status": feedback["status"]["status"],
+            "feedback_history_n": feedback["status"]["history_n"],
             "consensus_method": "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL" if market_probs else "MODEL_ONLY_NO_FRESH_MARKET",
             "consensus_market_gap_pp": consensus_gap_pp,
             "balanced_prediction": max(balanced, key=balanced.get) if balanced else "",
@@ -229,7 +239,8 @@ def main():
         "generated_at_utc", "match_id", "competition_name", "match_name", "kickoff_utc",
         "prediction_1x2", "prob_home", "prob_draw", "prob_away",
         "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
-        "consensus_method", "consensus_market_gap_pp",
+        "model_calibrated_prob_home", "model_calibrated_prob_draw", "model_calibrated_prob_away",
+        "feedback_status", "feedback_history_n", "consensus_method", "consensus_market_gap_pp",
         "balanced_prediction", "balanced_prob_home", "balanced_prob_draw",
         "balanced_prob_away", "training_n", "training_classes",
         "model_status", "validation_status", "calibration_status",
@@ -272,6 +283,8 @@ def main():
     print("EXCLUSIONS DONNEES/HISTORIQUE :", rejected)
     print("COUVERTURE CLASSES ENTRAINEMENT :", dict(counts))
     print("STATUT MODELE :", payload.get("status", "EXPERIMENTAL"))
+    print("STATUT CALIBRATION FEEDBACK :", feedback["status"]["status"])
+    print("HISTORIQUE FEEDBACK UNIQUE :", feedback["status"]["history_n"])
     print("CSV :", OUT)
 
 
