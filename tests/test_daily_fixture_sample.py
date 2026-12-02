@@ -5,6 +5,7 @@ from daily_fixture_sample import (
     CONSENSUS_NOTE, MODEL_BLEND_WEIGHT, extract_market_snapshot,
     market_anchored_probabilities, select_daily_fixtures,
 )
+from prediction_feedback_learning import apply_calibrator
 
 
 class DailyFixtureSampleTests(unittest.TestCase):
@@ -128,6 +129,31 @@ class DailyFixtureSampleTests(unittest.TestCase):
             max(abs(consensus[k] - market[k]) for k in market),
             max(abs(model[k] - market[k]) for k in market),
         )
+
+
+    def test_validated_feedback_calibration_is_applied_before_market_blend(self):
+        class FixedCalibrator:
+            classes_ = ["AWAY", "HOME", "DRAW"]
+
+            def predict_proba(self, _features):
+                return [[0.50, 0.30, 0.20]]
+
+        raw = {"HOME": 0.70, "DRAW": 0.20, "AWAY": 0.10}
+        calibrated = apply_calibrator(raw, {"model": FixedCalibrator()})
+        market = {"HOME": 0.40, "DRAW": 0.30, "AWAY": 0.30}
+        consensus = market_anchored_probabilities(calibrated, market)
+
+        self.assertEqual(calibrated, {"HOME": 0.30, "DRAW": 0.20, "AWAY": 0.50})
+        self.assertAlmostEqual(consensus["HOME"], 0.385)
+        self.assertAlmostEqual(consensus["DRAW"], 0.285)
+        self.assertAlmostEqual(consensus["AWAY"], 0.330)
+        self.assertAlmostEqual(sum(consensus.values()), 1.0)
+
+    def test_disabled_feedback_is_neutral_before_market_blend(self):
+        raw = {"HOME": 0.50, "DRAW": 0.30, "AWAY": 0.20}
+        unchanged = apply_calibrator(raw, {"model": None})
+        self.assertEqual(unchanged, raw)
+        self.assertEqual(market_anchored_probabilities(unchanged, None), raw)
 
     def test_market_anchor_preserves_raw_model_when_market_missing(self):
         model = {"HOME": 0.50, "DRAW": 0.30, "AWAY": 0.20}
