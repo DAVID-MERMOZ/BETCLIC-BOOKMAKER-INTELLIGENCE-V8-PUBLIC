@@ -92,13 +92,30 @@ def load_completed_forecasts(db_path=DB_PATH):
             "SELECT name FROM sqlite_master WHERE type='table'")}
         if "prediction_history" not in tables:
             return []
-        rows = [dict(r) for r in conn.execute("""
-            SELECT match_id, generated_at_utc, kickoff_utc,
-                   prob_home, prob_draw, prob_away, actual_outcome,
-                   actual_home_score, actual_away_score
-            FROM prediction_history
-            WHERE actual_outcome IS NOT NULL
-        """)]
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(prediction_history)")}
+        raw_columns = {"model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away"}
+        if raw_columns.issubset(columns):
+            rows = [dict(r) for r in conn.execute("""
+                SELECT match_id, generated_at_utc, kickoff_utc,
+                       model_raw_prob_home AS prob_home,
+                       model_raw_prob_draw AS prob_draw,
+                       model_raw_prob_away AS prob_away, actual_outcome,
+                       actual_home_score, actual_away_score
+                FROM prediction_history
+                WHERE actual_outcome IS NOT NULL
+                  AND model_raw_prob_home IS NOT NULL
+                  AND model_raw_prob_draw IS NOT NULL
+                  AND model_raw_prob_away IS NOT NULL
+            """)]
+        else:
+            # Compatibilite de lecture seule pour les anciennes tables de test.
+            rows = [dict(r) for r in conn.execute("""
+                SELECT match_id, generated_at_utc, kickoff_utc,
+                       prob_home, prob_draw, prob_away, actual_outcome,
+                       actual_home_score, actual_away_score
+                FROM prediction_history
+                WHERE actual_outcome IS NOT NULL
+            """)]
 
     grouped = defaultdict(list)
     for row in rows:
