@@ -8,7 +8,8 @@ from pathlib import Path
 from prediction_history import persist_predictions
 from prediction_feedback_learning import (
     CLASSES, apply_calibrator, fit_feedback_calibrator,
-    load_completed_forecasts, valid_probs,
+    load_completed_forecasts, valid_probs, save_validated_calibrator,
+    load_validated_calibrator,
 )
 
 
@@ -80,6 +81,28 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
         calibrated = apply_calibrator([0.8, 0.1, 0.1], fitted)
         self.assertAlmostEqual(sum(calibrated), 1.0, places=9)
         self.assertNotEqual(calibrated, [0.8, 0.1, 0.1])
+
+    def test_validated_calibrator_is_saved_and_reloaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "artifacts" / "feedback.joblib"
+            fitted = fit_feedback_calibrator(make_rows())
+            self.assertTrue(save_validated_calibrator(fitted, path))
+            loaded = load_validated_calibrator(path)
+            self.assertIsNotNone(loaded)
+            raw = {"HOME": 0.8, "DRAW": 0.1, "AWAY": 0.1}
+            calibrated = apply_calibrator(raw, loaded)
+            self.assertAlmostEqual(sum(calibrated.values()), 1.0, places=9)
+            self.assertEqual(loaded["status"]["status"],
+                             "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT")
+
+    def test_disabled_or_invalid_calibrator_is_never_persisted_or_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "feedback.joblib"
+            disabled = fit_feedback_calibrator(make_rows(30))
+            self.assertFalse(save_validated_calibrator(disabled, path))
+            self.assertIsNone(load_validated_calibrator(path))
+            path.write_bytes(b"not a joblib model")
+            self.assertIsNone(load_validated_calibrator(path))
 
     def test_loads_latest_unique_confirmed_forecast_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -16,6 +16,7 @@ from team_form_model_experiment import (
     load_history_from_db, split_team_keys,
 )
 from goal_markets import predict_goal_markets
+from prediction_feedback_learning import apply_calibrator, load_validated_calibrator
 from prediction_feedback_learning import apply_calibrator, load_and_fit
 
 # Le rapport quotidien conserve les cinq derniers resultats et les sources contextuelles.
@@ -132,6 +133,9 @@ def main():
 
     payload = joblib.load(MODEL_PATH)
     model = payload["model"]
+    feedback_calibrator = load_validated_calibrator()
+    feedback_status = (feedback_calibrator or {}).get("status", {}).get("status", "NOT_AVAILABLE")
+    print("CALIBRATEUR FEEDBACK :", feedback_status)
     upcoming, rejected = build_upcoming_dataset(DB_PATH)
     samples, _ = build_team_dataset(DB_PATH)
     counts = Counter(row["outcome"] for row in samples)

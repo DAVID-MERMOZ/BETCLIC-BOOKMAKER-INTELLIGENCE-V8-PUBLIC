@@ -7,7 +7,10 @@ The private SQLite database is opened read-only.
 """
 import csv
 import math
+import os
 import sqlite3
+import tempfile
+import joblib
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +26,8 @@ MIN_BRIER_GAIN = 0.002
 MIN_LOGLOSS_GAIN = 0.005
 DB_PATH = Path("data/betclic_history.db")
 STATUS_PATH = Path("reports/prediction_feedback_status.csv")
+CALIBRATOR_PATH = Path("artifacts/feedback_calibrator.joblib")
+CALIBRATOR_SCHEMA_VERSION = 1
 
 
 def parse_time(value):
@@ -249,14 +254,80 @@ def write_status(status, output=STATUS_PATH):
         writer.writerow(status)
 
 
+def save_validated_calibrator(fitted, output=CALIBRATOR_PATH):
+    """Atomically persist only a calibrator that passed the chronological gate."""
+    if not fitted or fitted.get("model") is None:
+        return False
+    status = fitted.get("status", {})
+    if status.get("status") != "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT":
+        return False
+    model = fitted["model"]
+    if set(getattr(model, "classes_", ())) != set(CLASSES):
+        return False
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": CALIBRATOR_SCHEMA_VERSION,
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "classes": list(CLASSES),
+        "status": dict(status),
+        "model": model,
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix=output.name + ".", suffix=".tmp", dir=output.parent, delete=False
+    )
+    temp_path = Path(handle.name)
+    handle.close()
+    try:
+        joblib.dump(payload, temp_path)
+        os.replace(temp_path, output)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+    return True
+
+
+def load_validated_calibrator(path=CALIBRATOR_PATH):
+    """Load only a compatible, previously validated private calibrator."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        payload = joblib.load(path)
+        model = payload.get("model")
+        if payload.get("schema_version") != CALIBRATOR_SCHEMA_VERSION:
+            return None
+        if tuple(payload.get("classes", ())) != CLASSES:
+            return None
+        if payload.get("status", {}).get("status") != (
+            "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT"
+        ):
+            return None
+        if set(getattr(model, "classes_", ())) != set(CLASSES):
+            return None
+        if getattr(model, "n_features_in_", None) != len(CLASSES):
+            return None
+        return {
+            "model": model,
+            "status": payload["status"],
+            "created_at_utc": payload.get("created_at_utc", ""),
+        }
+    except Exception as exc:
+        print("CALIBRATEUR FEEDBACK IGNORE :", type(exc).__name__)
+        return None
+
+
 def load_and_fit(db_path=DB_PATH, status_path=STATUS_PATH):
     rows = load_completed_forecasts(db_path)
     fitted = fit_feedback_calibrator(rows)
+    persisted = save_validated_calibrator(fitted)
+    fitted["status"]["durable_calibrator_saved"] = persisted
     write_status(fitted["status"], status_path)
     print("APPRENTISSAGE PAR RETOUR D'EXPERIENCE :", fitted["status"])
     print("Predictions historiques uniques confirmees :", fitted["status"]["history_n"])
     print("Prochain audit feedback :", fitted["status"].get("next_audit_at", ""))
     print("Statut :", fitted["status"]["status"])
+    print("Calibrateur durable sauvegarde :", persisted)
     return fitted
 
 

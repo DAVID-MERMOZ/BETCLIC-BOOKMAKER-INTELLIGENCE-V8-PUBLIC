@@ -91,6 +91,14 @@ jobs:
             gzip -dc /tmp/betclic_history.db.gz > /tmp/betclic_remote.db
             python merge_database.py /tmp/betclic_remote.db
             rm -f /tmp/betclic_remote.db /tmp/betclic_history.db.gz
+            mkdir -p artifacts
+            if gh release download betclic-db-latest \\
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \\
+              --pattern "feedback_calibrator.joblib" --dir artifacts; then
+              python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None; print('Calibrateur feedback prive restaure et valide.')"
+            else
+              echo "Aucun calibrateur feedback durable : fonctionnement sans calibration."
+            fi
           else
             echo "ERREUR : sauvegarde privee introuvable ; arret pour proteger l'historique." 
             exit 1
@@ -319,6 +327,20 @@ jobs:
 
       - name: Entrainement controle du retour d experience sur les resultats prives confirmes
         run: python prediction_feedback_learning.py
+
+      - name: Persister le calibrateur uniquement apres validation chronologique
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -s artifacts/feedback_calibrator.joblib ]; then
+            python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None"
+            gh release upload betclic-db-latest artifacts/feedback_calibrator.joblib \
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 --clobber
+            echo "Calibrateur valide sauvegarde exclusivement dans la Release privee."
+          else
+            echo "Aucun nouveau calibrateur valide : aucune promotion."
+          fi
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
         run: python confirmed_prediction_overlap_audit.py
