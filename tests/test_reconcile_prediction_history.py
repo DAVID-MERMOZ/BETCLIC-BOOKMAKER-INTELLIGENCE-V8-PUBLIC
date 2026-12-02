@@ -110,6 +110,24 @@ class PredictionReconciliationTests(unittest.TestCase):
                 "SELECT actual_outcome FROM prediction_history"
             ).fetchone()[0])
 
+    def test_direct_confirmed_fixture_metadata_matches_without_canonical_row(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_date TEXT")
+            conn.execute("DELETE FROM matches")
+            conn.execute("DELETE FROM validated_match_links")
+            conn.execute("""
+                INSERT INTO validated_match_links
+                    (betclic_match_id, home_score, away_score, validation_status,
+                     betclic_match, betclic_date)
+                VALUES ('confirmed-link-only', 2, 1, 'CONFIRMED',
+                        'Arsenal - Chelsea', '2026-11-27T20:00:00Z')
+            """)
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["direct_fixture_prediction_match_ids"], 1)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 1)
+        self.assertEqual(result["rows_would_be_or_were_evaluated"], 1)
+
     def test_conflicting_legacy_scores_for_same_fixture_are_excluded(self):
         with sqlite3.connect(self.db) as conn:
             conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
