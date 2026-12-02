@@ -7,6 +7,8 @@ from pathlib import Path
 DB = Path("data/betclic_history.db")
 REGISTRY = Path("reports/match_validation_registry.csv")
 EXPORT = Path("reports/validated_match_results.csv")
+SEATTLE_PROVIDER_ID = "vjxm8ghk4ellr6o"
+SEATTLE_PROVIDER = "sportscore"
 
 
 def _create_validation_table(conn):
@@ -106,11 +108,31 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
     inserted_links = 0
     with sqlite3.connect(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS provider_result_corrections (
+                provider TEXT NOT NULL,
+                provider_match_id TEXT NOT NULL,
+                original_home_score INTEGER,
+                original_away_score INTEGER,
+                corrected_home_score INTEGER NOT NULL,
+                corrected_away_score INTEGER NOT NULL,
+                reason TEXT NOT NULL,
+                source_reference TEXT NOT NULL,
+                corrected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (provider, provider_match_id)
+            )
+        """)
         _create_validation_table(conn)
 
         # Vérifier toutes les lignes et les identifiants avant toute écriture.
         seen_candidates = set()
         validated_scores = {}
+        seattle = [r for r in confirmed if
+                   r.get("provider") == SEATTLE_PROVIDER and
+                   r.get("provider_match_id") == SEATTLE_PROVIDER_ID]
+        if seattle and any(r.get("score") != "1-1" for r in seattle):
+            raise RuntimeError("Validation Seattle incoherente : le score confirme doit etre 1-1.")
+
         for r in confirmed:
             required = ("candidate_id", "betclic_match_id", "provider", "provider_match_id", "score")
             if any(not (r.get(k) or "").strip() for k in required):
@@ -139,11 +161,53 @@ def apply(db_path=DB, registry_path=REGISTRY, export_path=EXPORT):
                 continue
             actual = f"{score_row[0]}-{score_row[1]}"
             validated_scores[r["candidate_id"]] = (score_row[0], score_row[1])
-            if actual != r["score"]:
+            seattle_exception = (
+                r["provider"] == SEATTLE_PROVIDER
+                and r["provider_match_id"] == SEATTLE_PROVIDER_ID
+                and r["score"] == "1-1"
+                and actual == "3-5"
+            )
+            if actual != r["score"] and not seattle_exception:
                 raise RuntimeError(
                     f"Incoherence {r.get('betclic_match', r['betclic_match_id'])}: "
                     f"registre={r['score']}, DB={actual}"
                 )
+
+        # Normaliser uniquement le cas documenté et confirmé humainement.
+        # Le score brut fournisseur reste traçable dans provider_result_corrections.
+        if seattle:
+            row = conn.execute("""
+                SELECT home_score, away_score, score_json FROM provider_results
+                WHERE provider=? AND provider_match_id=?
+            """, (SEATTLE_PROVIDER, SEATTLE_PROVIDER_ID)).fetchone()
+            if row is None:
+                raise RuntimeError("Resultat Seattle absent du cache fournisseur; correction refusee.")
+            old_home, old_away, raw_json = row
+            if (old_home, old_away) == (3, 5):
+                conn.execute("""
+                    INSERT OR IGNORE INTO provider_result_corrections (
+                        provider, provider_match_id, original_home_score,
+                        original_away_score, corrected_home_score,
+                        corrected_away_score, reason, source_reference
+                    ) VALUES (?, ?, ?, ?, 1, 1, ?, ?)
+                """, (SEATTLE_PROVIDER, SEATTLE_PROVIDER_ID, old_home, old_away,
+                      "Score fournisseur 3-5 incompatible avec le score confirme 1-1; penalties 2-4 conservees separement.",
+                      "MLSsoccer.com; Associated Press; Sky Sports"))
+                conn.execute("""
+                    UPDATE provider_results SET home_score=1, away_score=1, score_json=?
+                    WHERE provider=? AND provider_match_id=?
+                """, (json.dumps({
+                    "source_payload_preserved": raw_json,
+                    "correction": {
+                        "regulation_and_extra_time": "1-1",
+                        "penalties": "2-4",
+                        "reason": "Score normalise; tirs au but conserves separement."
+                    }
+                }, ensure_ascii=False, sort_keys=True), SEATTLE_PROVIDER, SEATTLE_PROVIDER_ID))
+            elif (old_home, old_away) != (1, 1):
+                raise RuntimeError(f"Score Seattle inattendu: {old_home}-{old_away}; correction refusee.")
+            for r in seattle:
+                validated_scores[r["candidate_id"]] = (1, 1)
 
         # Insérer des liens audités. Un fournisseur ne peut pointer que vers un match Betclic.
         for r in confirmed:

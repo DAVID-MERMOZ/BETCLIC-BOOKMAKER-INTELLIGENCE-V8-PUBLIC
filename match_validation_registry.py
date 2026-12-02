@@ -52,6 +52,10 @@ def build_registry(source=SOURCE, registry=REGISTRY, source_run_id="local"):
         # Un candidat déjà examiné conserve intégralement sa décision humaine.
         for field in MANUAL_FIELDS:
             row[field] = old.get(field) or ("PENDING" if field == "validation_status" else "")
+        # A human-confirmed score is part of the decision and must survive
+        # provider refreshes; pending candidates still track the latest score.
+        if old.get("validation_status") == "CONFIRMED" and old.get("validated_by") and old.get("score"):
+            row["score"] = old["score"]
         merged[key] = row
 
     # Conserver aussi les entrées précédentes absentes du dernier rapport :
