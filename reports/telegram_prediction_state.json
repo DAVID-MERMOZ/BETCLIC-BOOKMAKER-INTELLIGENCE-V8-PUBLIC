@@ -1,5 +1,21 @@
 {
-  "pending": {},
+  "pending": {
+    "todays_sample_predictions.csv": {
+      "revision": true,
+      "row_signatures": {
+        "26c5eb47f802a4b285ac34685ce42ba673d90902bf89a564543e14008a292733": "42a4a8604554d77ab2fcbb9791767599bc91d60cb6f60008c90a0f193865552e",
+        "29d853af204e0dfb50c6537ee975d2c687ce7a3d69ca8a4716f226c41f4b98d7": "775f5897667fc56cc5f7f0081990b1082dd1055bb8d3fe340c5721fb12baa0f7",
+        "7dcd66b4de08edda27e260486ebc0bf327f5ac1f7b376e855a8e43023411f3f0": "f9c68c74fe6ed28eb8cc191a41228bf64abb940aebf89af4de9bf98f14f820f3",
+        "a24bf2e13e289c4ffc97b17fe9df5be77a185530cf53cdeea683cdf46cefa753": "fa2dea3f0852ca13b028563153f089f0b61c75bf2644c68c27160de3c610984e",
+        "c77bd71c5c818b93a7376ef0ec043ee6e97700864ec5ab616c51259cfdeb6b7d": "8bfc68dde74d804bbe165ba7aa7d24ef2cc631c63c9992f73538bc8f8f148157",
+        "e434647aeed676d647132e9c1980ff585e2472730e5750fa103a0e43ee18a090": "dcbf79bc26df70051d203b79b03672051b03030d3f851e98f1f57230199d0d1c",
+        "f833b3cf0f886a662d7c4c33f3adb8163deef59a195d71f9d25336518bab1fd2": "77470445e7601dd6ab9485986cfb9f83d22fc771e483a3c6be8a3d9ece0e9cc7"
+      },
+      "sent_parts": [],
+      "signature": "635bb4adfb780db2197ce2415925d107b8a0bacf800b6d0abf2f9a8b854c0375",
+      "total_parts": 2
+    }
+  },
   "sources": {
     "todays_sample_predictions.csv": {
       "match_count": 23,
