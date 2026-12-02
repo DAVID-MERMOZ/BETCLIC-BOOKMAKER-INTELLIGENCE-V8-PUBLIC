@@ -7,11 +7,11 @@ import time
 from betclic_api import BetclicClient
 from database import initialize_database, save_match, save_odds
 
-MAX_WORKERS = 6
-MAX_PAGES = 15
+MAX_WORKERS = 10
+MAX_PAGES = 10
 PAGE_SIZE = 40
-MAX_UPCOMING_MATCHES = 60
-DETAIL_RETRIES = 3
+MAX_UPCOMING_MATCHES = 30
+DETAIL_RETRIES = 2
 DB_PATH = "data/betclic_history.db"
 
 
@@ -103,7 +103,7 @@ def fetch_match_detail(match_id):
     last_error = None
     for attempt in range(DETAIL_RETRIES):
         try:
-            client = BetclicClient(locale="fr", timeout=(5, 15))
+            client = BetclicClient(locale="fr", timeout=(4, 8))
             return client.get_match(match_id)
         except Exception as error:
             last_error = error
