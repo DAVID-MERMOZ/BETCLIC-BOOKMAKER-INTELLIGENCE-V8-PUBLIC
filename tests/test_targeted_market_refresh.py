@@ -158,6 +158,41 @@ class TargetedMarketRefreshTests(unittest.TestCase):
         self.assertEqual(rows[0]["market_status"], "MATCH_NOT_ELIGIBLE_PREMATCH")
 
 
+    def test_ignores_non_1x2_market_changes(self):
+        with self.changes.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(
+                handle, fieldnames=["match_id", "market_name", "latest_snapshot_at"]
+            )
+            writer.writeheader()
+            writer.writerow({
+                "match_id": "m1",
+                "market_name": "Total buts plus de 2,5",
+                "latest_snapshot_at": "2026-11-23T10:00:00+00:00",
+            })
+        rows = build_targeted_refresh(
+            self.db, self.changes, self.predictions,
+            datetime(2026, 11, 23, 12, tzinfo=timezone.utc),
+        )
+        self.assertEqual(rows, [])
+
+    def test_missing_change_timestamp_does_not_reuse_an_older_snapshot(self):
+        with self.changes.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(
+                handle, fieldnames=["match_id", "market_name", "latest_snapshot_at"]
+            )
+            writer.writeheader()
+            writer.writerow({
+                "match_id": "m1",
+                "market_name": "Résultat du match (t. rég)",
+                "latest_snapshot_at": "",
+            })
+        rows = build_targeted_refresh(
+            self.db, self.changes, self.predictions,
+            datetime(2026, 11, 23, 12, tzinfo=timezone.utc),
+        )
+        self.assertEqual(rows[0]["market_status"], "NO_COMPLETE_1X2_SNAPSHOT")
+        self.assertEqual(rows[0]["targeted_refresh_status"], "INCOMPLETE")
+
     def test_does_not_reuse_snapshot_older_than_detected_change(self):
         with self.changes.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=["match_id", "market_name", "latest_snapshot_at"])

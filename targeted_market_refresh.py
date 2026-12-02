@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from baseline_market_evaluation import validate_probability_map
+from baseline_market_evaluation import MARKET, validate_probability_map
 from daily_fixture_sample import market_anchored_probabilities
 from team_form_model_experiment import market_comparison_status, prediction_action_status
 
@@ -116,16 +116,22 @@ def build_targeted_refresh(db_path, changes_path, predictions_path, now=None):
     checked_at = now.astimezone(timezone.utc).isoformat()
     with changes_path.open(encoding="utf-8", newline="") as handle:
         change_rows = list(csv.DictReader(handle))
-    affected = {str(row["match_id"]) for row in change_rows if row.get("match_id")}
+    affected = set()
     changed_markets = defaultdict(set)
     changed_after = {}
     for row in change_rows:
-        if row.get("match_id") and row.get("market_name"):
-            key = (str(row["match_id"]), row["market_name"])
-            changed_markets[key[0]].add(key[1])
-            changed_at = parse_utc(row.get("latest_snapshot_at"))
-            if changed_at is not None and (key not in changed_after or changed_at > changed_after[key]):
-                changed_after[key] = changed_at
+        match_id = str(row.get("match_id") or "")
+        market_name = str(row.get("market_name") or "")
+        # This module refreshes only the 1X2 market; unrelated odds changes
+        # must not invalidate the daily 1X2 consensus.
+        if not match_id or norm(market_name) != norm(MARKET):
+            continue
+        affected.add(match_id)
+        key = (match_id, market_name)
+        changed_markets[match_id].add(market_name)
+        changed_at = parse_utc(row.get("latest_snapshot_at"))
+        if changed_at is not None and (key not in changed_after or changed_at > changed_after[key]):
+            changed_after[key] = changed_at
     with predictions_path.open(encoding="utf-8", newline="") as handle:
         prediction_rows = {str(row["match_id"]): row for row in csv.DictReader(handle)}
 
@@ -188,9 +194,12 @@ def build_targeted_refresh(db_path, changes_path, predictions_path, now=None):
             continue
         candidate_snapshots = []
         for market_name, odds_rows in market_rows.items():
+            changed_at = changed_after.get((str(match_id), market_name))
+            # Without a trustworthy change timestamp, never reuse an older snapshot.
+            if changed_at is None:
+                continue
             candidate = latest_market_snapshot(
-                odds_rows, name, kickoff, now,
-                not_before=changed_after.get((str(match_id), market_name)),
+                odds_rows, name, kickoff, now, not_before=changed_at,
             )
             if candidate:
                 candidate_snapshots.append((candidate[0], market_name, candidate[1]))
