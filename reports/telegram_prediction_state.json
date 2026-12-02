@@ -6,7 +6,9 @@
         "93a36ec65cbfcb1ae60b761cef4ea4ea8bf56d833f156b8b2fb96a19594f224b": "89119befb8f318f3e74c672e2ae0b20dbe97dc446511d9f58b00f23292e70295",
         "f833b3cf0f886a662d7c4c33f3adb8163deef59a195d71f9d25336518bab1fd2": "10c96fed4f262ae48bc13570dd52164b09af225fa51ba8307e3ecd5868cb53dc"
       },
-      "sent_parts": [],
+      "sent_parts": [
+        0
+      ],
       "signature": "8440da478f5dfa480d6a70abb77e81531f23cde78a5464358fc319c389bb151a",
       "total_parts": 1
     }
