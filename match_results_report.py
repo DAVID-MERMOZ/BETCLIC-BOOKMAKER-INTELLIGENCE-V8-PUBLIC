@@ -43,6 +43,13 @@ TEAM_ALIASES = {
     "celta vigo": "rc celta de vigo",
     "rc lens": "racing de lens",
     "racing de lens": "racing de lens",
+    "ironi kiryat shmona": "hapoel kiryat shmona",
+    "araz naxcivan pfk": "araz nakhchivan",
+    "roma": "as roma",
+    "finlande": "finland",
+    "italie": "italy",
+    "islande": "iceland",
+    "corinthians": "sc corinthians paulista",
     "feyenoord": "feyenoord rotterdam",
     # Variantes exactes relevées dans les résultats fournisseurs de la fenêtre auditée.
     "kashiwa reysol": "kashiwa reysol",
