@@ -21,7 +21,7 @@ class PredictionHistoryTests(unittest.TestCase):
                 );
             """)
         fields = [
-            "match_id", "match_name", "kickoff_utc", "prediction",
+            "match_id", "match_name", "generated_at_utc", "kickoff_utc", "prediction",
             "prob_home", "prob_draw", "prob_away", "model_status",
             "history_quality", "market_status", "market_snapshot_utc",
             "market_prob_home", "market_prob_draw", "market_prob_away",
@@ -86,6 +86,28 @@ class PredictionHistoryTests(unittest.TestCase):
         with sqlite3.connect(self.db) as conn:
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM prediction_history").fetchone()[0], 1)
+
+    def test_row_generation_timestamp_is_preserved_when_archive_runs_later(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("INSERT INTO validated_match_links VALUES ('m1', 2, 1, 'CONFIRMED')")
+        rows = list(csv.DictReader(self.csv.open(encoding="utf-8")))
+        rows[0]["generated_at_utc"] = "2026-11-23T10:30:00+00:00"
+        with self.csv.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=rows[0].keys())
+            writer.writeheader()
+            writer.writerows(rows)
+        result = persist_predictions(
+            self.db, self.csv, "late-archive-run",
+            "2026-11-24T18:00:01+00:00",
+        )
+        self.assertEqual(result["inserted"], 1)
+        self.assertEqual(result["evaluated"], 1)
+        with sqlite3.connect(self.db) as conn:
+            row = conn.execute("""
+                SELECT generated_at_utc, actual_outcome
+                FROM prediction_history
+            """).fetchone()
+        self.assertEqual(row, ("2026-11-23T10:30:00+00:00", "HOME"))
 
     def test_confirmed_result_does_not_evaluate_post_kickoff_snapshot(self):
         with sqlite3.connect(self.db) as conn:

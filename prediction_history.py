@@ -131,7 +131,8 @@ def persist_predictions(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                 continue
             values = (
                 run_id, str(row["match_id"]), row["match_name"],
-                generated_at, row["kickoff_utc"], row["prediction"],
+                row.get("generated_at_utc") or generated_at,
+                row["kickoff_utc"], row["prediction"],
                 float(row["prob_home"]), float(row["prob_draw"]),
                 float(row["prob_away"]), row["model_status"],
                 row.get("history_quality"), row.get("market_status"),
