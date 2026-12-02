@@ -194,7 +194,7 @@ def main():
             "feedback_status": active_feedback_status,
             "feedback_calibrator_created_at_utc": active_feedback_created_at,
             "feedback_history_n": feedback["status"]["history_n"],
-            "consensus_method": "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL" if market_probs else "MODEL_ONLY_NO_FRESH_MARKET",
+            "consensus_method": ("85_PERCENT_MARKET_15_PERCENT_FEEDBACK_CALIBRATED_MODEL" if active_feedback else "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL") if market_probs else ("VALIDATED_FEEDBACK_CALIBRATOR_MODEL_ONLY" if active_feedback else "MODEL_ONLY_NO_FRESH_MARKET"),
             "consensus_market_gap_pp": consensus_gap_pp,
             "balanced_prediction": max(balanced, key=balanced.get) if balanced else "",
             "balanced_prob_home": round(balanced["HOME"], 6) if balanced else "",
