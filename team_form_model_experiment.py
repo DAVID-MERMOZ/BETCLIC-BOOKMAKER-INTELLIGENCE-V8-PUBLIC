@@ -496,6 +496,7 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     predictions = []
     if upcoming:
         vectors = model.predict_proba([r["features"] for r in upcoming])
+        prediction_generated_at = datetime.now(timezone.utc).isoformat()
         for row, vector in zip(upcoming, vectors):
             probs = {c: 0.0 for c in CLASSES}
             for label, p in zip(model.classes_, vector):
@@ -509,7 +510,7 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     PREDICTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
     with PREDICTIONS_PATH.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=[
-            "match_id", "competition_name", "match_name", "kickoff_utc", "prediction",
+            "match_id", "competition_name", "match_name", "generated_at_utc", "kickoff_utc", "prediction",
             "prob_home", "prob_draw", "prob_away", "model_status",
             "feedback_status", "feedback_history_n",
             "form_matches_home", "form_matches_away", "history_quality",
@@ -522,6 +523,7 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
                 "match_id": row["match_id"],
                 "competition_name": row.get("competition_name", "Championnat non renseigné"),
                 "match_name": row["match_name"],
+                "generated_at_utc": prediction_generated_at,
                 "kickoff_utc": row["kickoff"].isoformat(),
                 "prediction": row["prediction"],
                 "prob_home": round(row["probs"]["HOME"], 6),

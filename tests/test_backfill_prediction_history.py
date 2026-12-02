@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backfill_prediction_history import (admissible_row, audit_existing_database, audit_name_date_crosswalk)
+from backfill_prediction_history import (admissible_row, audit_existing_database, audit_name_date_crosswalk, effective_generated_at)
 
 
 class BackfillValidationTests(unittest.TestCase):
@@ -19,6 +19,23 @@ class BackfillValidationTests(unittest.TestCase):
 
     def test_accepts_valid_strictly_pre_match_snapshot(self):
         self.assertTrue(admissible_row(self.row(), "2026-11-27T18:00:00Z"))
+
+    def test_exact_row_timestamp_recovers_prematch_forecast_even_if_artifact_uploaded_later(self):
+        row = self.row()
+        row["generated_at_utc"] = "2026-11-27T18:00:00Z"
+        artifact_uploaded = "2026-11-28T08:00:00Z"
+        self.assertEqual(effective_generated_at(row, artifact_uploaded),
+                         "2026-11-27T18:00:00Z")
+        self.assertTrue(admissible_row(
+            row, effective_generated_at(row, artifact_uploaded)))
+
+    def test_legacy_rows_still_use_conservative_artifact_timestamp(self):
+        row = self.row()
+        artifact_uploaded = "2026-11-28T08:00:00Z"
+        self.assertEqual(effective_generated_at(row, artifact_uploaded),
+                         artifact_uploaded)
+        self.assertFalse(admissible_row(
+            row, effective_generated_at(row, artifact_uploaded)))
 
     def test_rejects_snapshot_at_or_after_kickoff(self):
         self.assertFalse(admissible_row(self.row(), "2026-11-27T20:00:00Z"))

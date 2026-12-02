@@ -35,6 +35,11 @@ def parse_utc(value):
     return parsed.astimezone(timezone.utc)
 
 
+def effective_generated_at(row, artifact_created_at):
+    """Prefer the exact row timestamp; use artifact upload time for legacy CSVs."""
+    return row.get("generated_at_utc") or artifact_created_at
+
+
 def admissible_row(row, generated_at):
     if any(not row.get(key) for key in REQUIRED):
         return False
@@ -106,10 +111,12 @@ def process_artifact(run_id, generated_at, artifact, temp_root, apply, seen_keys
             reader = csv.DictReader(handle)
             if not reader.fieldnames or not set(REQUIRED).issubset(reader.fieldnames):
                 continue
-            rows = []
+            rows_by_timestamp = {}
             for row in reader:
-                if not admissible_row(row, generated_at):
+                row_timestamp = effective_generated_at(row, generated_at)
+                if not admissible_row(row, row_timestamp):
                     continue
+                normalized_timestamp = parse_utc(row_timestamp).isoformat()
                 if fixtures is not None:
                     fixture = (str(row["match_name"]).strip(), str(row["kickoff_utc"]).strip())
                     fixtures.setdefault(str(row["match_id"]), set()).add(fixture)
@@ -117,18 +124,21 @@ def process_artifact(run_id, generated_at, artifact, temp_root, apply, seen_keys
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
-                rows.append(row)
-            valid_count += len(rows)
-            if apply and rows:
-                staged = target / f"validated-{csv_path.name}"
-                with staged.open("w", newline="", encoding="utf-8") as out:
-                    writer = csv.DictWriter(out, fieldnames=reader.fieldnames)
-                    writer.writeheader()
-                    writer.writerows(rows)
-                result = persist_predictions(
-                    db_path=DB_PATH, csv_path=staged, run_id=run_id,
-                    generated_at=parse_utc(generated_at).isoformat())
-                inserted += result.get("inserted", 0)
+                rows_by_timestamp.setdefault(normalized_timestamp, []).append(row)
+            valid_count += sum(len(rows) for rows in rows_by_timestamp.values())
+            if apply:
+                for group_index, (snapshot_time, rows) in enumerate(sorted(rows_by_timestamp.items())):
+                    if not rows:
+                        continue
+                    staged = target / f"validated-{csv_path.stem}-{group_index}.csv"
+                    with staged.open("w", newline="", encoding="utf-8") as out:
+                        writer = csv.DictWriter(out, fieldnames=reader.fieldnames)
+                        writer.writeheader()
+                        writer.writerows(rows)
+                    result = persist_predictions(
+                        db_path=DB_PATH, csv_path=staged, run_id=run_id,
+                        generated_at=snapshot_time)
+                    inserted += result.get("inserted", 0)
     return {"run_id": run_id, "artifact": artifact, "csv": True,
             "rows": valid_count, "inserted": inserted}
 
