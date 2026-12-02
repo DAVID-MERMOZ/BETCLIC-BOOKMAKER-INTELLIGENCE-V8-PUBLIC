@@ -116,7 +116,7 @@ TEAM_ALIASES = {
     "inter milan": "internazionale milano",
     "golden arrows": "lamontville golden arrows",
     "neftchi": "neftci baku",
-    "club bruges": "brugge kv",
+    "club bruges": "brugge",
     "rc celta": "rc celta de vigo",
     "isloch": "isloch minsk",
 }
