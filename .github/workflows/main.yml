@@ -242,7 +242,7 @@ jobs:
         run: python api_football_context.py
 
       - name: Executer la collecte Betclic
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: python betclic_probe.py
 
       - name: Analyser les cotes
