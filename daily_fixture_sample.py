@@ -175,9 +175,10 @@ def main():
             for label in CLASSES) * 100, 2) if market_probs else ""
         consensus_gap_pp = round(max(abs(consensus[label] - market_probs[label])
             for label in CLASSES) * 100, 2) if market_probs else ""
+        forecast_generated_at = datetime.now(timezone.utc)
         row = {
             "competition_name": fixture.get("competition_name") or "Championnat non renseigné",
-            "generated_at_utc": now.isoformat(),
+            "generated_at_utc": forecast_generated_at.isoformat(),
             "match_id": fixture["match_id"],
             "match_name": fixture["match_name"],
             "kickoff_utc": fixture["kickoff"].isoformat(),
