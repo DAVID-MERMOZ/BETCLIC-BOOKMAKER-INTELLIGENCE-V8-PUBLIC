@@ -108,14 +108,8 @@ def load_completed_forecasts(db_path=DB_PATH):
                   AND model_raw_prob_away IS NOT NULL
             """)]
         else:
-            # Compatibilite de lecture seule pour les anciennes tables de test.
-            rows = [dict(r) for r in conn.execute("""
-                SELECT match_id, generated_at_utc, kickoff_utc,
-                       prob_home, prob_draw, prob_away, actual_outcome,
-                       actual_home_score, actual_away_score
-                FROM prediction_history
-                WHERE actual_outcome IS NOT NULL
-            """)]
+            # Sans probabilites brutes, l'entree n'est pas comparable au calibrateur.
+            return []
 
     grouped = defaultdict(list)
     for row in rows:
