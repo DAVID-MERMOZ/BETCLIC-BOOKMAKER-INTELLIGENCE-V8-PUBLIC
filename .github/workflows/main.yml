@@ -298,6 +298,15 @@ jobs:
       - name: Importer les anciennes predictions publiques dans la base privee
         run: python import_public_prediction_archive.py
 
+      - name: Recuperer les anciennes predictions depuis les artefacts historiques
+        timeout-minutes: 8
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          BETCLIC_BACKFILL_APPROVED: YES
+        run: python backfill_prediction_history.py --apply
+
       - name: Archiver les predictions et evaluer les resultats confirmes
         env:
           GITHUB_RUN_ID: ${{ github.run_id }}
