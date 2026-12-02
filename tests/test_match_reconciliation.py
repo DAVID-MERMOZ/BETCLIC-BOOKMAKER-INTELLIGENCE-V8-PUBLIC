@@ -12,6 +12,34 @@ class MatchReconciliationTests(unittest.TestCase):
         self.assertEqual(report.norm("West Ham"), report.norm("West Ham United"))
         self.assertEqual(report.norm("Tottenham"), report.norm("Tottenham Hotspur"))
 
+    def test_audited_exact_aliases_cover_rejected_provider_labels(self):
+        pairs = [
+            ("Sporting Portugal", "Sporting Clube de Portugal"),
+            ("Holywell Town", "Holywell"),
+            ("Penybont", "Pen-y-Bont FC"),
+            ("Angers", "Angers SCO"),
+            ("Lincoln", "Lincoln City FC"),
+            ("Racing Santander", "Real Racing Club de Santander"),
+            ("Blackburn", "Blackburn Rovers FC"),
+            ("Asteras Tripoli", "Asteras Aktor"),
+            ("Slavia Prague", "SK Slavia Praha"),
+            ("Lille", "Lille OSC"),
+            ("Atletico Mineiro", "CA Mineiro"),
+            ("Inter Milan", "FC Internazionale Milano"),
+            ("Golden Arrows", "Lamontville Golden Arrows"),
+            ("Neftchi", "FC Neftci Baku"),
+            ("Club Bruges", "Club Brugge KV"),
+            ("Celta Vigo", "RC Celta"),
+            ("Isloch", "FK Isloch Minsk"),
+        ]
+        for betclic, provider in pairs:
+            with self.subTest(betclic=betclic, provider=provider):
+                self.assertEqual(report.norm(betclic), report.norm(provider))
+
+    def test_aliases_do_not_override_women_squad_protection(self):
+        self.assertFalse(report.squad_compatible("Finlande F.", "Finland Women"))
+        self.assertFalse(report.squad_compatible("Portugal F.", "Portugal Women"))
+
     def test_split_teams_requires_delimited_match_name(self):
         self.assertEqual(report.split_teams("Arsenal - Chelsea"), ("Arsenal", "Chelsea"))
         self.assertEqual(report.split_teams("ArsenalChelsea"), (None, None))
