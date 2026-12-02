@@ -504,10 +504,11 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
             probs = {c: 0.0 for c in CLASSES}
             for label, p in zip(model.classes_, vector):
                 probs[label] = float(p)
-            probs = apply_calibrator(probs, active_feedback)
+            raw_probs = validate_probability_map(probs)
+            probs = apply_calibrator(raw_probs, active_feedback)
             probs = validate_probability_map(probs)
             goal_probs = predict_goal_markets(history_for_goals, *split_team_keys(row["match_name"]), row["kickoff"])
-            predictions.append({**row, "probs": probs,
+            predictions.append({**row, "raw_probs": raw_probs, "probs": probs,
                                 "prediction": max(probs, key=probs.get),
                                 "goal_markets": goal_probs})
     # Timestamp after all probabilities and post-processing exist: conservative upper bound.
@@ -516,7 +517,9 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     with PREDICTIONS_PATH.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=[
             "match_id", "competition_name", "match_name", "generated_at_utc", "kickoff_utc", "prediction",
-            "prob_home", "prob_draw", "prob_away", "model_status",
+            "prob_home", "prob_draw", "prob_away",
+            "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
+            "model_status",
             "feedback_status", "feedback_calibrator_created_at_utc", "feedback_history_n",
             "form_matches_home", "form_matches_away", "history_quality",
             "market_status", "market_snapshot_utc", "market_prob_home",
@@ -534,6 +537,9 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
                 "prob_home": round(row["probs"]["HOME"], 6),
                 "prob_draw": round(row["probs"]["DRAW"], 6),
                 "prob_away": round(row["probs"]["AWAY"], 6),
+                "model_raw_prob_home": round(row["raw_probs"]["HOME"], 6),
+                "model_raw_prob_draw": round(row["raw_probs"]["DRAW"], 6),
+                "model_raw_prob_away": round(row["raw_probs"]["AWAY"], 6),
                 "model_status": pilot_status,
                 "feedback_status": active_feedback_status,
                 "feedback_calibrator_created_at_utc": active_feedback_created_at,
