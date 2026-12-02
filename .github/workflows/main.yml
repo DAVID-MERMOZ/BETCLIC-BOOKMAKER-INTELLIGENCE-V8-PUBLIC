@@ -17,7 +17,6 @@ on:
       - "match_validation_registry.py"
       - "telegram_notify.py"
       - "telegram_dedup.py"
-      - "daily_fixture_sample.py"
       - "lightweight_change_collector.py"
       - "targeted_market_refresh.py"
       - "reports/telegram_prediction_state.json"
