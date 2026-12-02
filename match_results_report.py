@@ -116,9 +116,9 @@ TEAM_ALIASES = {
     "inter milan": "internazionale milano",
     "golden arrows": "lamontville golden arrows",
     "neftchi": "neftci baku",
-    "club bruges": "brugge",
+    "bruges": "brugge kv",
     "rc celta": "rc celta de vigo",
-    "isloch": "isloch minsk",
+    "isloch": "fk isloch minsk",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
