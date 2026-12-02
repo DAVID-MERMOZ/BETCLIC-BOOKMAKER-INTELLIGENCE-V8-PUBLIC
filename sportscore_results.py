@@ -18,7 +18,7 @@ BASE_URL = "https://sportscore.com/api/v1/fixtures/"
 PROVIDER = "sportscore"
 
 
-def fetch_day(day, max_attempts=7):
+def fetch_day(day, max_attempts=3):
     """Retry les erreurs temporaires du fournisseur sans checkpoint incomplet."""
     query = urllib.parse.urlencode({
         "sport": "football",
@@ -32,7 +32,7 @@ def fetch_day(day, max_attempts=7):
     )
     for attempt in range(max_attempts):
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=12) as response:
                 payload = json.loads(response.read().decode("utf-8"))
             break
         except urllib.error.HTTPError as exc:
@@ -143,14 +143,14 @@ def ensure_collection_table(db_path=DB_PATH):
         """)
 
 
-def collect(days_back=365, db_path=DB_PATH):
+def collect(days_back=365, db_path=DB_PATH, max_days_per_run=8):
     """Backfill resumable: chaque journée validée est persistée et checkpointée."""
     ensure_collection_table(db_path)
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=days_back)
     rows, api_count, rejected, skipped_days, failed_days = {}, 0, 0, 0, []
     cursor = start
-    while cursor <= today:
+    while cursor <= today and api_count < max_days_per_run:
         day_key = cursor.isoformat()
         with sqlite3.connect(db_path) as conn:
             done = conn.execute(
@@ -242,6 +242,8 @@ def main():
         return 1
     print("FOURNISSEUR : SportScore")
     print("Profondeur historique cible : 365 jours (backfill incremental et reprenable)")
+    print("Plafond de collecte par execution : 8 jours API pour ne pas bloquer le pipeline.")
+    print("Progression du backfill : checkpoints quotidiens conserves; reprise automatique au prochain run.")
     print(f"Fenetre UTC : {start} -> {end}")
     print("Appels API effectues pendant ce run :", calls)
     print("Jours deja complets ignores :", skipped_days)
