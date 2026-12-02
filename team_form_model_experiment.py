@@ -517,7 +517,7 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
         writer = csv.DictWriter(f, fieldnames=[
             "match_id", "competition_name", "match_name", "generated_at_utc", "kickoff_utc", "prediction",
             "prob_home", "prob_draw", "prob_away", "model_status",
-            "feedback_status", "feedback_history_n",
+            "feedback_status", "feedback_calibrator_created_at_utc", "feedback_history_n",
             "form_matches_home", "form_matches_away", "history_quality",
             "market_status", "market_snapshot_utc", "market_prob_home",
             "market_prob_draw", "market_prob_away", "edge_home_pp",
