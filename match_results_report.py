@@ -118,7 +118,7 @@ TEAM_ALIASES = {
     "neftchi": "neftci baku",
     "bruges": "brugge kv",
     "rc celta": "rc celta de vigo",
-    "isloch": "fk isloch minsk",
+    "isloch": "isloch minsk",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
