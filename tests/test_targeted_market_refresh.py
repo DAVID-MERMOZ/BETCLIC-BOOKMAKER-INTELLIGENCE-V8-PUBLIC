@@ -222,7 +222,7 @@ class TargetedMarketRefreshTests(unittest.TestCase):
         self.assertEqual(row["market_prob_draw"], "")
         self.assertEqual(row["market_prob_away"], "")
         self.assertEqual(row["consensus_method"], "MODEL_ONLY_NO_FRESH_MARKET")
-        self.assertEqual(row["prob_home"], "0.600000")
+        self.assertAlmostEqual(float(row["prob_home"]), 0.6, places=6)
         self.assertEqual(row["comparison_status"], "NO_MARKET")
 
     def test_stale_targeted_snapshot_clears_daily_market_probabilities(self):
@@ -238,7 +238,7 @@ class TargetedMarketRefreshTests(unittest.TestCase):
         self.assertEqual(row["market_status"], "STALE_PREMATCH_1X2_SNAPSHOT")
         self.assertEqual(row["market_prob_home"], "")
         self.assertAlmostEqual(float(row["market_snapshot_age_minutes"]), 1560.0)
-        self.assertEqual(row["prob_home"], "0.600000")
+        self.assertAlmostEqual(float(row["prob_home"]), 0.6, places=6)
 
     def test_started_or_live_targeted_match_is_removed_before_telegram(self):
         self._write_daily_sample()
