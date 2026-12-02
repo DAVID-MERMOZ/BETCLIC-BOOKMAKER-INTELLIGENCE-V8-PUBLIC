@@ -100,6 +100,25 @@ TEAM_ALIASES = {
     # Alias exacts K League : les libelles courts sont ramenes au nom canonique.
     "bucheon": "bucheon 1995",
     "jeju united": "jeju sk",
+    # Alias exacts issus de l'audit privé des fixtures sans candidat (02/12/2026).
+    # Ils corrigent les variantes de libellés sans relâcher les seuils ni l'ordre domicile/extérieur.
+    "sporting portugal": "sporting clube de portugal",
+    "holywell town": "holywell",
+    "penybont": "pen y bont",
+    "angers": "angers sco",
+    "lincoln": "lincoln city",
+    "racing santander": "real racing club de santander",
+    "blackburn": "blackburn rovers",
+    "asteras tripoli": "asteras aktor",
+    "slavia prague": "sk slavia praha",
+    "lille": "lille osc",
+    "atletico mineiro": "ca mineiro",
+    "inter milan": "fc internazionale milano",
+    "golden arrows": "lamontville golden arrows",
+    "neftchi": "fc neftci baku",
+    "club bruges": "club brugge kv",
+    "rc celta": "rc celta de vigo",
+    "isloch": "fk isloch minsk",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
