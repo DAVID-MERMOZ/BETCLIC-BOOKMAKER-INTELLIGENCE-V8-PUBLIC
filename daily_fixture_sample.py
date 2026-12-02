@@ -16,8 +16,7 @@ from team_form_model_experiment import (
     load_history_from_db, split_team_keys,
 )
 from goal_markets import predict_goal_markets
-from prediction_feedback_learning import apply_calibrator, load_validated_calibrator
-from prediction_feedback_learning import apply_calibrator, load_and_fit
+from prediction_feedback_learning import apply_calibrator, load_and_fit, load_validated_calibrator
 
 # Le rapport quotidien conserve les cinq derniers resultats et les sources contextuelles.
 OUT = Path("reports/todays_sample_predictions.csv")
@@ -154,6 +153,9 @@ def main():
     # Le même calibrateur validé doit aussi alimenter le tableau Telegram.
     # En dessous des seuils ou sans gain hors période, apply_calibrator est neutre.
     feedback = load_and_fit(DB_PATH)
+    active_feedback = feedback if feedback.get("model") is not None else feedback_calibrator
+    active_feedback_status = (active_feedback or {}).get("status", {}).get("status", feedback["status"]["status"])
+    active_feedback_created_at = (active_feedback or {}).get("created_at_utc", "")
     now = datetime.now(timezone.utc)
     daily_upcoming = select_daily_fixtures(upcoming, now)
     history = load_history_from_db(DB_PATH)
@@ -161,7 +163,7 @@ def main():
     for fixture in daily_upcoming:
         vector = fixture["features"]
         raw_probs = probabilities(model, vector)
-        calibrated_probs = validate_probability_map(apply_calibrator(raw_probs, feedback))
+        calibrated_probs = validate_probability_map(apply_calibrator(raw_probs, active_feedback))
         balanced = probabilities(balanced_model, vector) if balanced_model else None
         home_key, away_key = split_team_keys(fixture["match_name"])
         goals = predict_goal_markets(history, home_key, away_key, fixture["kickoff"])
@@ -189,7 +191,8 @@ def main():
             "model_calibrated_prob_home": round(calibrated_probs["HOME"], 6),
             "model_calibrated_prob_draw": round(calibrated_probs["DRAW"], 6),
             "model_calibrated_prob_away": round(calibrated_probs["AWAY"], 6),
-            "feedback_status": feedback["status"]["status"],
+            "feedback_status": active_feedback_status,
+            "feedback_calibrator_created_at_utc": active_feedback_created_at,
             "feedback_history_n": feedback["status"]["history_n"],
             "consensus_method": "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL" if market_probs else "MODEL_ONLY_NO_FRESH_MARKET",
             "consensus_market_gap_pp": consensus_gap_pp,
@@ -201,7 +204,7 @@ def main():
             "training_classes": str(payload.get("class_counts", dict(counts))),
             "model_status": payload.get("status", "EXPERIMENTAL"),
             "validation_status": payload.get("validation_status", "NOT_EVALUATED"),
-            "calibration_status": feedback["status"]["status"],
+            "calibration_status": active_feedback_status,
             "base_model_calibration_status": payload.get("calibration_status", "NOT_CALIBRATED"),
             "probability_integrity_status": "VALID_SIMPLEX",
             "balanced_probability_status": "CLASS_WEIGHTED_EXPERIMENTAL_NOT_CALIBRATED" if balanced else "NOT_AVAILABLE",
