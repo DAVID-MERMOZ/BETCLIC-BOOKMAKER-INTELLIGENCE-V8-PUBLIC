@@ -156,7 +156,8 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                 """)
             fields = [
                 "match_id", "match_name", "kickoff_utc", "prediction",
-                "prob_home", "prob_draw", "prob_away", "model_status",
+                "prob_home", "prob_draw", "prob_away", "model_raw_prob_home",
+                "model_raw_prob_draw", "model_raw_prob_away", "model_status",
             ]
             with csv_path.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=fields)
@@ -166,6 +167,8 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                     "kickoff_utc": "2026-11-27T18:00:00+00:00",
                     "prediction": "HOME", "prob_home": "0.55",
                     "prob_draw": "0.25", "prob_away": "0.20",
+                    "model_raw_prob_home": "0.70", "model_raw_prob_draw": "0.20",
+                    "model_raw_prob_away": "0.10",
                     "model_status": "EXPERIMENTAL_NOT_VALIDATED",
                 })
 
@@ -206,7 +209,7 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
             self.assertEqual(len(eligible), 1)
             self.assertEqual(eligible[0]["match_id"], "betclic-42")
             self.assertEqual(eligible[0]["outcome"], "HOME")
-            self.assertEqual(eligible[0]["probs"], [0.55, 0.25, 0.20])
+            self.assertEqual(eligible[0]["probs"], [0.70, 0.20, 0.10])
 
 if __name__ == "__main__":
     unittest.main()
