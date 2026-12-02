@@ -112,31 +112,33 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                     CREATE TABLE prediction_history (
                         match_id TEXT, generated_at_utc TEXT, kickoff_utc TEXT,
                         prob_home REAL, prob_draw REAL, prob_away REAL,
+                        model_raw_prob_home REAL, model_raw_prob_draw REAL,
+                        model_raw_prob_away REAL,
                         actual_outcome TEXT, actual_home_score INTEGER,
                         actual_away_score INTEGER
                     )
                 """)
                 kickoff = "2025-01-01T20:00:00+00:00"
                 conn.executemany("""
-                    INSERT INTO prediction_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO prediction_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, [
                     ("m1", "2025-01-01T17:00:00+00:00", kickoff,
-                     .5, .3, .2, "HOME", 2, 1),
+                     .5, .3, .2, .45, .35, .20, "HOME", 2, 1),
                     ("m1", "2025-01-01T18:00:00+00:00", kickoff,
-                     .6, .25, .15, "HOME", 2, 1),
+                     .6, .25, .15, .70, .20, .10, "HOME", 2, 1),
                     # Post-kickoff snapshot must not be used.
                     ("m1", "2025-01-01T21:00:00+00:00", kickoff,
-                     .1, .2, .7, "HOME", 2, 1),
+                     .1, .2, .7, .10, .20, .70, "HOME", 2, 1),
                     # Conflicting score/result for another match excluded.
                     ("m2", "2025-01-01T17:00:00+00:00", kickoff,
-                     .5, .3, .2, "HOME", 1, 0),
+                     .5, .3, .2, .50, .30, .20, "HOME", 1, 0),
                     ("m2", "2025-01-01T18:00:00+00:00", kickoff,
-                     .5, .3, .2, "AWAY", 0, 1),
+                     .5, .3, .2, .50, .30, .20, "AWAY", 0, 1),
                 ])
             rows = load_completed_forecasts(path)
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["match_id"], "m1")
-            self.assertEqual(rows[0]["probs"], [.6, .25, .15])
+            self.assertEqual(rows[0]["probs"], [.70, .20, .10])
             with sqlite3.connect(path) as conn:
                 self.assertEqual(conn.execute(
                     "SELECT COUNT(*) FROM prediction_history").fetchone()[0], 5)
