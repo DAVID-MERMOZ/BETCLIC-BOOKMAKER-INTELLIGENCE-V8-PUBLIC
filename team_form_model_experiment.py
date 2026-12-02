@@ -496,7 +496,6 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     predictions = []
     if upcoming:
         vectors = model.predict_proba([r["features"] for r in upcoming])
-        prediction_generated_at = datetime.now(timezone.utc).isoformat()
         for row, vector in zip(upcoming, vectors):
             probs = {c: 0.0 for c in CLASSES}
             for label, p in zip(model.classes_, vector):
@@ -507,6 +506,8 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
             predictions.append({**row, "probs": probs,
                                 "prediction": max(probs, key=probs.get),
                                 "goal_markets": goal_probs})
+    # Timestamp after all probabilities and post-processing exist: conservative upper bound.
+    prediction_generated_at = datetime.now(timezone.utc).isoformat()
     PREDICTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
     with PREDICTIONS_PATH.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=[
