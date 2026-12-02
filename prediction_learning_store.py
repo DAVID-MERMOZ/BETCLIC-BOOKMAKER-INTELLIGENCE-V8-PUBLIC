@@ -14,6 +14,9 @@ CSV_PATH = Path("reports/team_form_predictions.csv")
 
 EXTRA_COLUMNS = {
     "competition_name": "TEXT",
+    "model_raw_prob_home": "REAL",
+    "model_raw_prob_draw": "REAL",
+    "model_raw_prob_away": "REAL",
     "feedback_status": "TEXT",
     "feedback_history_n": "INTEGER",
     "form_matches_home": "INTEGER",
