@@ -284,6 +284,7 @@ def save_validated_calibrator(fitted, output=CALIBRATOR_PATH):
     finally:
         if temp_path.exists():
             temp_path.unlink()
+    fitted["created_at_utc"] = payload["created_at_utc"]
     return True
 
 
