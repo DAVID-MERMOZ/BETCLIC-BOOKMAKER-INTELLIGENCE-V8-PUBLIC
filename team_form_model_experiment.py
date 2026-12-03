@@ -237,6 +237,79 @@ def build_team_dataset(db_path=DB_PATH):
     return sorted(samples, key=lambda r: (r["kickoff"], r["match_id"])), dict(rejected)
 
 
+
+def build_oof_market_rows(samples, db_path=DB_PATH):
+    """Pair OOF fixtures with Betclic odds directly, without requiring a human
+    validated_match_links row. The fixture ID remains the canonical Betclic ID;
+    only a complete same-timestamp 1X2 snapshot strictly before kickoff is used.
+    """
+    diagnostics = {"sample_fixtures": len(samples), "matched_fixture_ids": 0,
+                   "complete_prematch_1x2": 0, "missing_fixture": 0,
+                   "no_complete_prematch_1x2": 0, "invalid_fixture_time": 0}
+    output = []
+    if not Path(db_path).is_file():
+        diagnostics["database_missing"] = 1
+        return output, diagnostics
+
+    with sqlite3.connect(f"file:{Path(db_path).resolve()}?mode=ro", uri=True) as conn:
+        conn.execute("PRAGMA query_only=ON")
+        for sample in samples:
+            match_id = str(sample["match_id"])
+            fixture = conn.execute(
+                "SELECT match_name, match_date FROM matches WHERE match_id=?",
+                (match_id,),
+            ).fetchone()
+            if not fixture:
+                diagnostics["missing_fixture"] += 1
+                continue
+            name, kickoff_raw = fixture
+            kickoff = parse_utc(kickoff_raw)
+            sample_kickoff = sample.get("kickoff")
+            if kickoff is None or sample_kickoff is None or abs(
+                (kickoff - sample_kickoff).total_seconds()
+            ) > 12 * 3600:
+                diagnostics["invalid_fixture_time"] += 1
+                continue
+            diagnostics["matched_fixture_ids"] += 1
+            home, away = split_teams_norm(name)
+            if not home or not away:
+                diagnostics["no_complete_prematch_1x2"] += 1
+                continue
+            odds = conn.execute(
+                """SELECT selection_name, odds, collected_at
+                   FROM odds_history
+                   WHERE match_id=? AND market_name=? AND suspended=0 AND odds>1
+                     AND collected_at<?
+                   ORDER BY collected_at, id""",
+                (match_id, MARKET, kickoff.isoformat()),
+            ).fetchall()
+            snapshots = defaultdict(dict)
+            for selection, price, collected in odds:
+                stamp = parse_utc(collected)
+                if stamp is None or stamp >= kickoff:
+                    continue
+                outcome = classify_selection(selection, home, away)
+                if outcome is None:
+                    continue
+                try:
+                    price = float(price)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if price > 1:
+                    snapshots[stamp][outcome] = price
+            candidates = [(stamp, fair_probs(prices)) for stamp, prices in snapshots.items()]
+            candidates = [(stamp, probs) for stamp, probs in candidates if probs]
+            if not candidates:
+                diagnostics["no_complete_prematch_1x2"] += 1
+                continue
+            stamp, probs = max(candidates, key=lambda item: item[0])
+            output.append({"match_id": match_id,
+                           "market_snapshot_utc": stamp.isoformat(),
+                           "probs": probs})
+            diagnostics["complete_prematch_1x2"] += 1
+    return output, diagnostics
+
+
 def make_model():
     return LogisticRegression(C=0.1, solver="lbfgs", max_iter=2000,
                               random_state=42)
@@ -748,7 +821,9 @@ def main():
     print("Rejets agreges :", rejected)
     print("Diagnostic marche :", market_diag)
     result = evaluate(samples, market_rows)
-    calibration_oof = build_calibration_oof_predictions(samples, market_rows)
+    oof_market_rows, oof_market_diag = build_oof_market_rows(samples)
+    print("Diagnostic marche OOF direct par ID Betclic :", oof_market_diag)
+    calibration_oof = build_calibration_oof_predictions(samples, oof_market_rows)
     write_calibration_oof_predictions(calibration_oof)
     result["calibration_oof_predictions_n"] = len(calibration_oof)
     result["calibration_oof_source"] = "TEAM_FORM_EXPANDING_WINDOW_OOF"
