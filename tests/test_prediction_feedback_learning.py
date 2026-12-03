@@ -8,7 +8,7 @@ from pathlib import Path
 from prediction_history import persist_predictions
 from prediction_feedback_learning import (
     CLASSES, apply_calibrator, fit_feedback_calibrator,
-    load_completed_forecasts, valid_probs, save_validated_calibrator,
+    load_completed_forecasts, load_walk_forward_oof_forecasts, valid_probs, save_validated_calibrator,
     load_validated_calibrator,
 )
 
@@ -29,6 +29,38 @@ def make_rows(n=120):
 
 
 class PredictionFeedbackLearningTests(unittest.TestCase):
+    def test_walk_forward_oof_loader_validates_and_deduplicates_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "oof.csv"
+            with path.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=[
+                    "match_key_hash", "kickoff_utc", "outcome", "prob_home",
+                    "prob_draw", "prob_away", "base_train_n", "source",
+                ])
+                writer.writeheader()
+                writer.writerow({
+                    "match_key_hash": "hash-1", "kickoff_utc": "2026-01-01T20:00:00Z",
+                    "outcome": "HOME", "prob_home": ".6", "prob_draw": ".2",
+                    "prob_away": ".2", "base_train_n": "80",
+                    "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+                })
+                writer.writerow({
+                    "match_key_hash": "hash-2", "kickoff_utc": "2026-01-02T20:00:00Z",
+                    "outcome": "AWAY", "prob_home": ".2", "prob_draw": ".3",
+                    "prob_away": ".5", "base_train_n": "79",
+                    "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+                })
+                writer.writerow({
+                    "match_key_hash": "hash-3", "kickoff_utc": "2026-01-03T20:00:00Z",
+                    "outcome": "DRAW", "prob_home": ".3", "prob_draw": ".4",
+                    "prob_away": ".3", "base_train_n": "90",
+                    "source": "OTHER_SOURCE",
+                })
+            rows = load_walk_forward_oof_forecasts(path)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["match_id"], "hash-1")
+            self.assertEqual(rows[0]["probs"], [.6, .2, .2])
+
     def test_invalid_probability_map_rejected(self):
         self.assertIsNone(valid_probs({
             "prob_home": 0.7, "prob_draw": 0.2, "prob_away": 0.2
