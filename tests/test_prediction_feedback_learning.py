@@ -223,7 +223,7 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
             "invalid_timestamp_snapshots": 1,
         })
 
-    def test_legacy_confirmed_rows_without_raw_probabilities_are_not_misused(self):
+    def test_legacy_confirmed_rows_require_explicit_unadjusted_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "legacy.db"
             with sqlite3.connect(path) as conn:
@@ -231,6 +231,8 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                     CREATE TABLE prediction_history (
                         match_id TEXT, generated_at_utc TEXT, kickoff_utc TEXT,
                         prob_home REAL, prob_draw REAL, prob_away REAL,
+                        model_status TEXT, feedback_status TEXT,
+                        feedback_calibrator_created_at_utc TEXT,
                         actual_outcome TEXT, actual_home_score INTEGER,
                         actual_away_score INTEGER
                     )
@@ -239,11 +241,38 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                     INSERT INTO prediction_history VALUES (
                         'legacy-1', '2025-01-01T17:00:00+00:00',
                         '2025-01-01T20:00:00+00:00', .55, .25, .20,
+                        'EXPERIMENTAL_NOT_VALIDATED',
+                        'FEEDBACK_DISABLED_INSUFFICIENT_HISTORY', '',
                         'HOME', 2, 0
                     )
                 """)
-            # Historical consensus probabilities are not silently relabelled
-            # as raw model probabilities for the feedback calibrator.
+            rows = load_completed_forecasts(path)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["probs"], [.55, .25, .20])
+
+    def test_legacy_rows_with_active_calibrator_are_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy-active.db"
+            with sqlite3.connect(path) as conn:
+                conn.execute("""
+                    CREATE TABLE prediction_history (
+                        match_id TEXT, generated_at_utc TEXT, kickoff_utc TEXT,
+                        prob_home REAL, prob_draw REAL, prob_away REAL,
+                        model_status TEXT, feedback_status TEXT,
+                        feedback_calibrator_created_at_utc TEXT,
+                        actual_outcome TEXT, actual_home_score INTEGER,
+                        actual_away_score INTEGER
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO prediction_history VALUES (
+                        'legacy-active', '2025-01-01T17:00:00+00:00',
+                        '2025-01-01T20:00:00+00:00', .55, .25, .20,
+                        'EXPERIMENTAL_NOT_VALIDATED',
+                        'FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT',
+                        '2025-01-01T16:00:00+00:00', 'HOME', 2, 0
+                    )
+                """)
             self.assertEqual(load_completed_forecasts(path), [])
 
     def test_archived_forecast_becomes_feedback_eligible_after_confirmed_result(self):
