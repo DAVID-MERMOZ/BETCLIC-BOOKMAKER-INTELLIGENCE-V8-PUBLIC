@@ -29,6 +29,46 @@ def make_rows(n=120):
 
 
 class PredictionFeedbackLearningTests(unittest.TestCase):
+    def test_merge_archived_and_oof_deduplicates_canonical_match_ids(self):
+        import hashlib
+        from prediction_feedback_learning import combine_archived_and_oof_forecasts
+
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        archived = [{
+            "match_id": "betclic-1", "kickoff": start,
+            "outcome": "HOME", "probs": [.6, .2, .2],
+        }]
+        same_hash = hashlib.sha256(b"betclic-1").hexdigest()[:24]
+        oof = [
+            {"match_id": same_hash, "kickoff": start + timedelta(hours=1),
+             "outcome": "HOME", "probs": [.55, .25, .20]},
+            {"match_id": "other-hash", "kickoff": start + timedelta(days=1),
+             "outcome": "AWAY", "probs": [.2, .3, .5]},
+        ]
+        combined, audit = combine_archived_and_oof_forecasts(archived, oof)
+        self.assertEqual(len(combined), 2)
+        self.assertEqual(audit["overlap_deduplicated_n"], 1)
+        self.assertEqual(audit["combined_unique_n"], 2)
+        self.assertEqual(combined[0]["match_id"], "betclic-1")
+
+    def test_merge_excludes_same_id_when_kickoff_date_or_outcome_conflicts(self):
+        import hashlib
+        from prediction_feedback_learning import combine_archived_and_oof_forecasts
+
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        archived = [{
+            "match_id": "betclic-2", "kickoff": start,
+            "outcome": "HOME", "probs": [.6, .2, .2],
+        }]
+        same_hash = hashlib.sha256(b"betclic-2").hexdigest()[:24]
+        oof = [{
+            "match_id": same_hash, "kickoff": start + timedelta(days=1),
+            "outcome": "AWAY", "probs": [.2, .3, .5],
+        }]
+        combined, audit = combine_archived_and_oof_forecasts(archived, oof)
+        self.assertEqual(combined, [])
+        self.assertEqual(audit["conflicting_same_id_excluded_n"], 1)
+
     def test_walk_forward_oof_loader_validates_and_deduplicates_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "oof.csv"
