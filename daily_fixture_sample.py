@@ -256,7 +256,8 @@ def main():
             "web_research_checked_at_utc": fixture.get("web_research", {}).get("checked_at_utc", ""),
             "web_research_items_json": json.dumps(fixture.get("web_research", {}).get("items", []), ensure_ascii=False),
             "feature_definition": payload.get("feature_definition", ""),
-            "note": CONSENSUS_NOTE,
+            "note": ("Calibrateur de divergence modele/marche valide applique; apprentissage chronologique confirme."
+                     if market_feedback and market_probs else CONSENSUS_NOTE),
         }
         rows.append(row)
 
