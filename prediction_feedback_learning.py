@@ -243,12 +243,14 @@ def load_completed_forecasts(db_path=DB_PATH):
                 or legacy_status.startswith("FEEDBACK_DISABLED_")
             )
         )
+        used_legacy_raw = False
         if raw_probs is None and legacy_is_proven_raw:
             raw_probs = valid_probs(row)
-            if raw_probs is not None:
-                legacy_raw_eligible += 1
+            used_legacy_raw = raw_probs is not None
         if not kickoff or not generated or generated >= kickoff or raw_probs is None:
             continue
+        if used_legacy_raw:
+            legacy_raw_eligible += 1
         row["_kickoff"] = kickoff
         row["_generated"] = generated
         row["probs"] = raw_probs
@@ -279,7 +281,16 @@ def load_completed_forecasts(db_path=DB_PATH):
         })
     selected.sort(key=lambda r: (r["kickoff"], r["match_id"]))
     confirmed_timing = audit_raw_probability_timing(rows)
-    pre_kickoff_rows = confirmed_timing["pre_kickoff_snapshots"]
+    raw_confirmed_rows = [
+        row for row in rows
+        if valid_probs({
+            "prob_home": row.get("model_raw_prob_home"),
+            "prob_draw": row.get("model_raw_prob_draw"),
+            "prob_away": row.get("model_raw_prob_away"),
+        }) is not None
+    ]
+    raw_confirmed_timing = audit_raw_probability_timing(raw_confirmed_rows)
+    raw_pre_kickoff_rows = raw_confirmed_timing["pre_kickoff_snapshots"]
     print("FEEDBACK_HISTORY_AUDIT :", {
         "status": "AUDITED",
         "total_snapshots": total_rows,
@@ -293,9 +304,10 @@ def load_completed_forecasts(db_path=DB_PATH):
         "confirmed_with_raw_probability_snapshots": confirmed_with_raw,
         "legacy_raw_eligible_snapshots": legacy_raw_eligible,
         "legacy_raw_policy": "ONLY_EXPLICIT_FEEDBACK_DISABLED_OR_PRE_FEEDBACK_ARTIFACTS_WITHOUT_CALIBRATOR_TIMESTAMP",
-        "pre_kickoff_raw_snapshots": pre_kickoff_rows,
+        "confirmed_pre_kickoff_snapshots": confirmed_timing["pre_kickoff_snapshots"],
+        "raw_probability_pre_kickoff_snapshots": raw_pre_kickoff_rows,
         "unique_eligible_forecasts": len(selected),
-        "excluded_invalid_or_conflicting": max(0, confirmed_with_raw - pre_kickoff_rows),
+        "excluded_invalid_or_conflicting_raw_snapshots": max(0, confirmed_with_raw - raw_pre_kickoff_rows),
     }, flush=True)
     return selected
 
