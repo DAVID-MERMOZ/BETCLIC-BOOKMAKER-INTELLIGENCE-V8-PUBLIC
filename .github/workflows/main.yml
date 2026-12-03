@@ -6,7 +6,6 @@ on:
       - main
     paths-ignore:
       - "data/betclic_history.db"
-      - "team_form_model_experiment.py"
       - "baseline_market_evaluation.py"
       - "dashboard.py"
       - "requirements.txt"
@@ -106,6 +105,17 @@ jobs:
               fi
             else
               echo "Aucun calibrateur feedback durable : fonctionnement sans calibration."
+            fi
+            if gh release download betclic-db-latest --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
+              --pattern "market_divergence_calibrator.joblib" --dir artifacts; then
+              if python -c "from market_divergence_learning import load_validated_market_calibrator; assert load_validated_market_calibrator() is not None"; then
+                echo "Calibrateur divergence modele/marche restaure et valide."
+              else
+                rm -f artifacts/market_divergence_calibrator.joblib
+                echo "Calibrateur divergence ancien ou invalide ignore."
+              fi
+            else
+              echo "Aucun calibrateur divergence durable : apprentissage en attente."
             fi
           else
             echo "ERREUR : sauvegarde privee introuvable ; arret pour proteger l'historique." 
@@ -360,6 +370,19 @@ jobs:
           else
             rm -f artifacts/feedback_calibrator.joblib
             echo "Aucun calibrateur valide sur holdout et rolling : aucune promotion."
+          fi
+
+      - name: Persister le calibrateur divergence modele/marche valide
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -s artifacts/market_divergence_calibrator.joblib ] && python -c "from market_divergence_learning import load_validated_market_calibrator; assert load_validated_market_calibrator() is not None"; then
+            gh release upload betclic-db-latest artifacts/market_divergence_calibrator.joblib \
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 --clobber
+            echo "Calibrateur divergence validé sauvegardé dans la Release privée."
+          else
+            echo "Aucune nouvelle promotion divergence : calibrateur précédent conservé s'il existe."
           fi
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
