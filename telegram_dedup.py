@@ -250,6 +250,15 @@ def load_state(path=STATE_PATH):
             raise RuntimeError(
                 "Nombre de messages pending Telegram invalide; envoi bloqué par sécurité."
             ) from None
+        # Old V3 states did not persist an in-flight/uncertain marker. Any
+        # unconfirmed part from such a state is ambiguous and must not be replayed.
+        legacy_delivery_tracking = (
+            "uncertain_parts" not in entry or "attempting_parts" not in entry
+        )
+        if legacy_delivery_tracking:
+            uncertain_parts = sorted(
+                set(uncertain_parts) | (set(range(total_parts)) - set(sent_parts))
+            )
         row_signatures = entry.get("row_signatures")
         legacy = not isinstance(row_signatures, dict)
         if legacy:
@@ -269,6 +278,7 @@ def load_state(path=STATE_PATH):
             "total_parts": total_parts,
             "revision": (bool(entry["revision"]) if "revision" in entry else None),
             "legacy": legacy,
+            "legacy_delivery_tracking": legacy_delivery_tracking,
         }
 
     raw_quarantined = state.get("quarantined", [])
