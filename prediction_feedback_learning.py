@@ -79,6 +79,29 @@ def _model_predictions(model, rows):
     return result
 
 
+def audit_raw_probability_timing(rows):
+    """Classify raw-probability snapshots by kickoff timing without training on them."""
+    pre_match = post_match = invalid_time = 0
+    pre_match_ids = set()
+    for row in rows:
+        kickoff = parse_time(row.get("kickoff_utc"))
+        generated = parse_time(row.get("generated_at_utc"))
+        if kickoff is None or generated is None:
+            invalid_time += 1
+        elif generated < kickoff:
+            pre_match += 1
+            if row.get("match_id") is not None:
+                pre_match_ids.add(str(row["match_id"]))
+        else:
+            post_match += 1
+    return {
+        "pre_kickoff_snapshots": pre_match,
+        "pre_kickoff_unique_matches": len(pre_match_ids),
+        "post_kickoff_snapshots": post_match,
+        "invalid_timestamp_snapshots": invalid_time,
+    }
+
+
 def load_completed_forecasts(db_path=DB_PATH):
     """Return one latest valid strictly pre-kickoff forecast per confirmed match."""
     path = Path(db_path).resolve()
@@ -109,13 +132,16 @@ def load_completed_forecasts(db_path=DB_PATH):
                   AND model_raw_prob_draw IS NOT NULL
                   AND model_raw_prob_away IS NOT NULL
             """).fetchone()[0]
-            pending_raw = conn.execute("""
-                SELECT COUNT(*) FROM prediction_history
+            pending_raw_rows = [dict(r) for r in conn.execute("""
+                SELECT match_id, generated_at_utc, kickoff_utc
+                FROM prediction_history
                 WHERE actual_outcome IS NULL
                   AND model_raw_prob_home IS NOT NULL
                   AND model_raw_prob_draw IS NOT NULL
                   AND model_raw_prob_away IS NOT NULL
-            """).fetchone()[0]
+            """)]
+            pending_raw = len(pending_raw_rows)
+            pending_timing = audit_raw_probability_timing(pending_raw_rows)
             confirmed_with_raw = conn.execute("""
                 SELECT COUNT(*) FROM prediction_history
                 WHERE actual_outcome IS NOT NULL
@@ -186,18 +212,18 @@ def load_completed_forecasts(db_path=DB_PATH):
             "outcome": outcome, "probs": forecasts[-1]["probs"],
         })
     selected.sort(key=lambda r: (r["kickoff"], r["match_id"]))
-    pre_kickoff_rows = sum(
-        1 for row in rows
-        if parse_time(row.get("generated_at_utc"))
-        and parse_time(row.get("kickoff_utc"))
-        and parse_time(row.get("generated_at_utc")) < parse_time(row.get("kickoff_utc"))
-    )
+    confirmed_timing = audit_raw_probability_timing(rows)
+    pre_kickoff_rows = confirmed_timing["pre_kickoff_snapshots"]
     print("FEEDBACK_HISTORY_AUDIT :", {
         "status": "AUDITED",
         "total_snapshots": total_rows,
         "confirmed_snapshots": confirmed_rows,
         "total_raw_probability_snapshots": total_raw,
         "pending_raw_probability_snapshots": pending_raw,
+        "pending_raw_pre_kickoff_snapshots": pending_timing["pre_kickoff_snapshots"],
+        "pending_raw_unique_pre_kickoff_matches": pending_timing["pre_kickoff_unique_matches"],
+        "pending_raw_post_kickoff_snapshots": pending_timing["post_kickoff_snapshots"],
+        "pending_raw_invalid_timestamp_snapshots": pending_timing["invalid_timestamp_snapshots"],
         "confirmed_with_raw_probabilities": confirmed_with_raw,
         "pre_kickoff_raw_snapshots": pre_kickoff_rows,
         "unique_eligible_forecasts": len(selected),
