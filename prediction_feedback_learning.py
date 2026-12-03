@@ -280,10 +280,21 @@ def _chronological_split(rows):
     kickoffs = sorted({r["kickoff"] for r in rows})
     if len(kickoffs) < 2:
         return [], []
-    cut = max(1, min(len(kickoffs) - 1, int(len(kickoffs) * 0.75)))
-    cutoff = kickoffs[cut]
-    return [r for r in rows if r["kickoff"] < cutoff], [
-        r for r in rows if r["kickoff"] >= cutoff]
+    target = max(1, min(len(kickoffs) - 1, int(len(kickoffs) * 0.75)))
+    # Keep simultaneous kickoffs together, but move the boundary by whole
+    # kickoff groups when ties would leave the holdout one or more rows short.
+    # This preserves the hard train/holdout minimums whenever a valid split exists.
+    candidates = sorted(
+        range(1, len(kickoffs)),
+        key=lambda index: (abs(index - target), index),
+    )
+    for cut in candidates:
+        cutoff = kickoffs[cut]
+        train = [r for r in rows if r["kickoff"] < cutoff]
+        holdout = [r for r in rows if r["kickoff"] >= cutoff]
+        if len(train) >= MIN_TRAIN and len(holdout) >= MIN_HOLDOUT:
+            return train, holdout
+    return [], []
 
 
 def fit_feedback_calibrator(rows):
