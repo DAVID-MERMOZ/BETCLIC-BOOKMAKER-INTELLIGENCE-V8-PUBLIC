@@ -100,7 +100,12 @@ jobs:
             if gh release download betclic-db-latest \
               --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
               --pattern "feedback_calibrator.joblib" --dir artifacts; then
-              python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None; print('Calibrateur feedback prive restaure et valide.')"
+              if python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None"; then
+                echo "Calibrateur feedback prive restaure et valide (holdout + rolling)."
+              else
+                rm -f artifacts/feedback_calibrator.joblib
+                echo "Ancien calibrateur sans preuve rolling ignore ; predictions non calibre es jusqu'a validation."
+              fi
             else
               echo "Aucun calibrateur feedback durable : fonctionnement sans calibration."
             fi
@@ -350,13 +355,13 @@ jobs:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -s artifacts/feedback_calibrator.joblib ]; then
-            python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None"
+          if [ -s artifacts/feedback_calibrator.joblib ] && python -c "from prediction_feedback_learning import load_validated_calibrator; assert load_validated_calibrator() is not None"; then
             gh release upload betclic-db-latest artifacts/feedback_calibrator.joblib \
               --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 --clobber
-            echo "Calibrateur valide sauvegarde exclusivement dans la Release privee."
+            echo "Calibrateur valide sur holdout et rolling sauvegarde dans la Release privee."
           else
-            echo "Aucun nouveau calibrateur valide : aucune promotion."
+            rm -f artifacts/feedback_calibrator.joblib
+            echo "Aucun calibrateur valide sur holdout et rolling : aucune promotion."
           fi
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
