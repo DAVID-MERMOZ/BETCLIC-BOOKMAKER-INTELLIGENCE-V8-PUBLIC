@@ -246,7 +246,7 @@ jobs:
         run: python api_football_context.py
 
       - name: Executer la collecte Betclic
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: python betclic_probe.py
 
       - name: Analyser les cotes
@@ -321,6 +321,14 @@ jobs:
           PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
           BETCLIC_BACKFILL_APPROVED: YES
         run: python backfill_prediction_history.py --apply
+
+      - name: Recuperer la provenance du calibrage dans les archives historiques
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: python backfill_feedback_metadata.py
 
       - name: Archiver les predictions et evaluer les resultats confirmes
         env:
