@@ -160,7 +160,7 @@ def persist_and_evaluate(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                 "model_status",
             ] + list(EXTRA_COLUMNS)
             values = [
-                run_id, match_id, name, generated_at, kickoff, prediction,
+                run_id, match_id, name, (row.get("generated_at_utc") or generated_at), kickoff, prediction,
                 *probs, str(row.get("model_status", "UNKNOWN")),
             ] + [_optional(row.get(name), kind) for name, kind in EXTRA_COLUMNS.items()]
             placeholders = ",".join("?" for _ in columns)
@@ -168,6 +168,16 @@ def persist_and_evaluate(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                 f"INSERT OR IGNORE INTO prediction_history ({','.join(columns)}) "
                 f"VALUES ({placeholders})", values)
             inserted += cur.rowcount
+            # Corriger uniquement l’horodatage d’origine si une archive antérieure
+            # avait utilisé l’heure d’exécution du workflow à la place de celle du CSV.
+            row_generated_at = row.get("generated_at_utc")
+            if row_generated_at:
+                conn.execute("""
+                    UPDATE prediction_history
+                    SET generated_at_utc=?
+                    WHERE workflow_run_id=? AND match_id=?
+                      AND generated_at_utc<>?
+                """, (row_generated_at, run_id, match_id, row_generated_at))
 
         total, pending = conn.execute(
             "SELECT COUNT(*), SUM(actual_outcome IS NULL) FROM prediction_history"
