@@ -5,6 +5,11 @@ from calibration_candidate_audit import evaluate_fixed_logistic_walk_forward
 
 
 class CalibrationRollingAuditTests(unittest.TestCase):
+    def test_insufficient_history_is_not_scored(self):
+        result = evaluate_fixed_logistic_walk_forward([], initial_train_n=50)
+        self.assertEqual(result["status"], "INSUFFICIENT_ROWS")
+        self.assertEqual(result["test_n"], 0)
+
     def test_fixed_calibrator_uses_only_prior_fixtures(self):
         start = datetime(2026, 1, 1, tzinfo=timezone.utc)
         labels = ("HOME", "DRAW", "AWAY")
