@@ -84,14 +84,53 @@ def artifact_names(run_id):
     # Artifact upload time is a conservative upper bound for when its CSV existed.
     # Run creation can precede prediction generation and admit post-kickoff rows.
     output = gh("api", "--jq",
-                '.artifacts[] | select(.expired == false) | [.name, .created_at] | @tsv',
+                '.artifacts[] | select(.expired == false) | [.id, .name, .created_at] | @tsv',
                 f"repos/{PUBLIC_REPO}/actions/runs/{run_id}/artifacts")
     artifacts = []
     for line in output.splitlines():
         parts = line.split("\t")
-        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-            artifacts.append((parts[0].strip(), parts[1].strip()))
+        if len(parts) == 3 and all(part.strip() for part in parts):
+            artifacts.append((str(parts[0]).strip(), parts[1].strip(), parts[2].strip()))
     return artifacts
+
+
+def ensure_backfill_checkpoint(db_path=DB_PATH):
+    """Create a durable private checkpoint so completed artifacts are not redownloaded."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS prediction_backfill_artifacts (
+                artifact_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                artifact_name TEXT NOT NULL,
+                artifact_created_at_utc TEXT NOT NULL,
+                processed_at_utc TEXT NOT NULL,
+                eligible_rows INTEGER NOT NULL DEFAULT 0,
+                inserted_rows INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.commit()
+
+
+def load_processed_artifact_ids(db_path=DB_PATH):
+    ensure_backfill_checkpoint(db_path)
+    with sqlite3.connect(db_path) as conn:
+        return {str(row[0]) for row in conn.execute(
+            "SELECT artifact_id FROM prediction_backfill_artifacts"
+        )}
+
+
+def mark_artifact_processed(artifact_id, run_id, artifact_name, created_at,
+                            eligible_rows, inserted_rows, db_path=DB_PATH):
+    ensure_backfill_checkpoint(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            INSERT OR IGNORE INTO prediction_backfill_artifacts (
+                artifact_id, run_id, artifact_name, artifact_created_at_utc,
+                processed_at_utc, eligible_rows, inserted_rows
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (str(artifact_id), str(run_id), str(artifact_name), str(created_at),
+              datetime.now(timezone.utc).isoformat(), int(eligible_rows), int(inserted_rows)))
+        conn.commit()
 
 
 def process_artifact(run_id, generated_at, artifact, temp_root, apply, seen_keys, fixtures=None):
@@ -286,25 +325,37 @@ def main():
     if args.apply and os.getenv("BETCLIC_BACKFILL_APPROVED") != "YES":
         raise SystemExit("--apply requires BETCLIC_BACKFILL_APPROVED=YES")
     runs = list_runs()
-    scanned = artifacts_seen = rows = inserted = 0
+    scanned = artifacts_seen = rows = inserted = skipped_checkpoint = 0
     details = []
+    ensure_backfill_checkpoint()
+    processed_artifacts = load_processed_artifact_ids()
     seen_keys = set()
     archived_fixtures = {}
     with tempfile.TemporaryDirectory(prefix="betclic-backfill-") as tmp:
         root = Path(tmp)
-        for run_id, created_at in runs:
+        for run_id, _run_created_at in runs:
             scanned += 1
-            for name, artifact_created_at in artifact_names(run_id):
+            for artifact_id, name, artifact_created_at in artifact_names(run_id):
+                if artifact_id in processed_artifacts:
+                    skipped_checkpoint += 1
+                    continue
                 artifacts_seen += 1
                 try:
                     result = process_artifact(
-                        run_id, artifact_created_at, name, root, args.apply, seen_keys, archived_fixtures)
+                        run_id, artifact_created_at, name, root, args.apply,
+                        seen_keys, archived_fixtures)
                     rows += result["rows"]
                     inserted += result["inserted"]
+                    # Record only after successful download and inspection. A failed
+                    # artifact remains eligible for retry on the next workflow run.
+                    mark_artifact_processed(
+                        artifact_id, run_id, name, artifact_created_at,
+                        result["rows"], result["inserted"])
+                    processed_artifacts.add(artifact_id)
                     if result["csv"] and result["rows"]:
                         details.append(result)
-                except subprocess.CalledProcessError as exc:
-                    print(f"ARTIFACT_SKIP run={run_id} name={name} reason=download_or_api_error")
+                except subprocess.CalledProcessError:
+                    print(f"ARTIFACT_SKIP run={run_id} artifact={artifact_id} reason=download_or_api_error")
     audit = audit_existing_database(seen_keys)
     print("BACKFILL_DATABASE_AUDIT", audit)
     print("BACKFILL_NAME_DATE_CROSSWALK", audit_name_date_crosswalk(archived_fixtures))
@@ -312,6 +363,7 @@ def main():
         "mode": "APPLY" if args.apply else "DRY_RUN",
         "successful_main_runs": scanned,
         "unexpired_artifacts_scanned": artifacts_seen,
+        "artifacts_skipped_from_private_checkpoint": skipped_checkpoint,
         "eligible_pre_match_rows": rows,
         "inserted_rows": inserted,
         "artifacts_with_eligible_rows": len(details),
