@@ -38,6 +38,81 @@ def temperature_fit(train):
     return math.exp(float(result.x))
 
 
+def evaluate_fixed_logistic_walk_forward(rows, initial_train_n=50, batch_size=5):
+    """Evaluate the already-fixed production C=0.1 calibrator on later unseen folds.
+
+    Every test batch is predicted by a calibrator trained strictly on earlier
+    fixtures. Kickoffs are kept intact, and no hyperparameter is selected on
+    these test observations. This is diagnostic evidence, not auto-promotion.
+    """
+    rows = sorted(rows, key=lambda r: (r["kickoff"], str(r["match_id"])))
+    if len(rows) <= initial_train_n:
+        return {"status": "INSUFFICIENT_ROWS", "n": len(rows),
+                "initial_train_n": initial_train_n, "test_n": 0}
+    train = list(rows[:initial_train_n])
+    cursor = initial_train_n
+    evaluated = []
+    fold_reports = []
+    while cursor < len(rows):
+        start = cursor
+        cutoff = rows[cursor]["kickoff"]
+        # Keep all fixtures with the same kickoff in one batch.
+        while cursor < len(rows) and rows[cursor]["kickoff"] == cutoff:
+            cursor += 1
+        while cursor < len(rows) and cursor - start < batch_size:
+            next_cutoff = rows[cursor]["kickoff"]
+            while cursor < len(rows) and rows[cursor]["kickoff"] == next_cutoff:
+                cursor += 1
+        test = rows[start:cursor]
+        if set(r["outcome"] for r in train) != set(CLASSES):
+            train.extend(test)
+            continue
+        model = LogisticRegression(C=0.1, solver="lbfgs", max_iter=2000,
+                                   random_state=42)
+        model.fit([log_features(r["probs"]) for r in train],
+                  [r["outcome"] for r in train])
+        raw_probs = [r["probs"] for r in test]
+        calibrated_probs = _model_predictions(model, test)
+        raw_score = metrics(test, raw_probs)
+        calibrated_score = metrics(test, calibrated_probs)
+        evaluated.extend((row, raw, calibrated)
+                         for row, raw, calibrated in zip(test, raw_probs, calibrated_probs))
+        fold_reports.append({
+            "train_n": len(train), "test_n": len(test),
+            "train_last_kickoff": train[-1]["kickoff"].isoformat(),
+            "test_first_kickoff": test[0]["kickoff"].isoformat(),
+            "test_last_kickoff": test[-1]["kickoff"].isoformat(),
+            "raw": raw_score, "calibrated": calibrated_score,
+            "brier_gain": round(raw_score["brier"] - calibrated_score["brier"], 6),
+            "logloss_gain": round(raw_score["logloss"] - calibrated_score["logloss"], 6),
+        })
+        train.extend(test)
+    if not evaluated:
+        return {"status": "INSUFFICIENT_CLASS_COVERAGE", "n": len(rows),
+                "initial_train_n": initial_train_n, "test_n": 0,
+                "folds": fold_reports}
+    test_rows = [item[0] for item in evaluated]
+    raw_all = metrics(test_rows, [item[1] for item in evaluated])
+    calibrated_all = metrics(test_rows, [item[2] for item in evaluated])
+    brier_gain = raw_all["brier"] - calibrated_all["brier"]
+    logloss_gain = raw_all["logloss"] - calibrated_all["logloss"]
+    return {
+        "status": "ROLLING_WALK_FORWARD_DIAGNOSTIC_ONLY",
+        "method": "FIXED_MULTINOMIAL_LOGISTIC_C_0.1",
+        "initial_train_n": initial_train_n,
+        "test_n": len(test_rows),
+        "folds_n": len(fold_reports),
+        "raw": raw_all, "calibrated": calibrated_all,
+        "brier_gain": round(brier_gain, 6),
+        "logloss_gain": round(logloss_gain, 6),
+        "passes_both_existing_gates": (
+            brier_gain >= 0.002 and logloss_gain >= 0.005
+        ),
+        "folds": fold_reports,
+        "note": "Fixed C=0.1; each fold uses only earlier outcomes; no promotion.",
+    }
+
+
 def evaluate_candidates(rows):
     train, holdout = _chronological_split(rows)
     if len(train) < 50 or len(holdout) < 20 or set(r["outcome"] for r in train) != set(CLASSES):
@@ -72,6 +147,7 @@ def evaluate_candidates(rows):
 if __name__ == "__main__":
     rows = load_walk_forward_oof_forecasts(OOF_PATH)
     result = evaluate_candidates(rows)
+    result["fixed_method_rolling_walk_forward"] = evaluate_fixed_logistic_walk_forward(rows)
     Path("reports").mkdir(exist_ok=True)
     Path("reports/calibration_candidates.json").write_text(
         json.dumps(result, indent=2, sort_keys=True), encoding="utf-8"
