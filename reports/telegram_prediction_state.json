@@ -10,7 +10,9 @@
         "dd3104014b669f3038a2a3f48aa0cb9ad4258aba36df041ba40ecaf1a1f02923": "7afa16adf1d463c98510f40c9e632a6890152c256060a4e941fb01eccba662b0",
         "f73fd91bbbefe79c50b1360f489f5183a5698bb89f2e8f3c45a9305845b4f6ea": "f03f0d5c67e33886d927131343e1e9a9085208e8fcd3c7f762005e31210e2088"
       },
-      "sent_parts": [],
+      "sent_parts": [
+        0
+      ],
       "signature": "64364ba701dd01522e3de1ce5ef3ed8fcc4fdae0053a87f869e72fef7aed0f3f",
       "total_parts": 2
     }
