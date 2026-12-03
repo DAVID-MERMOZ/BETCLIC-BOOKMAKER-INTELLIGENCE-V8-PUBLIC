@@ -329,6 +329,9 @@ jobs:
           BETCLIC_RECONCILIATION_APPROVED: YES
         run: python reconcile_prediction_history.py --apply
 
+      - name: Comparer les methodes de calibration sans promotion automatique
+        run: python calibration_candidate_audit.py
+
       - name: Entrainement controle du retour d experience sur les resultats prives confirmes
         run: python prediction_feedback_learning.py
 
