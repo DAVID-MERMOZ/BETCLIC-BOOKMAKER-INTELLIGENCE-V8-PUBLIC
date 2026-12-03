@@ -247,58 +247,54 @@ CALIBRATION_OOF_PATH = Path("reports/team_form_oof_predictions.csv")
 
 
 def build_calibration_oof_predictions(samples, market_rows=None, initial_train_n=MIN_TRAINING_MATCHES):
-    """Build strict expanding-window OOF forecasts for a separate calibration dataset.
+    """Build expanding-window forecasts using only outcomes known by forecast time.
 
-    Every target kickoff is predicted only from earlier completed fixtures.
-    The output is intentionally separate from the live prediction archive.
+    When a timestamped Betclic snapshot exists, the effective forecast time is
+    that snapshot time (not kickoff). This prevents using results completed
+    after the market quote when training the paired model forecast.
     """
     ordered = sorted(samples, key=lambda row: (row["kickoff"], str(row["match_id"])))
     market_by_id = {str(row["match_id"]): row for row in (market_rows or [])}
     predictions = []
-    group_start = 0
-    while group_start < len(ordered):
-        kickoff = ordered[group_start]["kickoff"]
-        group_end = group_start + 1
-        while group_end < len(ordered) and ordered[group_end]["kickoff"] == kickoff:
-            group_end += 1
-        if group_start >= initial_train_n:
-            train = [row for row in ordered if row["kickoff"] < kickoff]
-            train_counts = Counter(row["outcome"] for row in train)
-            if len(train) >= initial_train_n and all(train_counts[label] > 0 for label in CLASSES):
-                model = make_model()
-                model.fit([row["features"] for row in train],
-                          [row["outcome"] for row in train])
-                current_group = ordered[group_start:group_end]
-                vectors = model.predict_proba([row["features"] for row in current_group])
-                for current, vector in zip(current_group, vectors):
-                    probabilities = {label: 0.0 for label in CLASSES}
-                    for label, value in zip(model.classes_, vector):
-                        probabilities[label] = float(value)
-                    probabilities = validate_probability_map(probabilities)
-                    market = market_by_id.get(str(current["match_id"]))
-                    item = {
-                        "match_key_hash": hashlib.sha256(
-                            str(current["match_id"]).encode("utf-8")
-                        ).hexdigest()[:24],
-                        "kickoff_utc": current["kickoff"].isoformat(),
-                        "outcome": current["outcome"],
-                        "prob_home": probabilities["HOME"],
-                        "prob_draw": probabilities["DRAW"],
-                        "prob_away": probabilities["AWAY"],
-                        "base_train_n": len(train),
-                        "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
-                    }
-                    if market and market.get("market_snapshot_utc"):
-                        item.update({
-                            "market_snapshot_utc": market["market_snapshot_utc"],
-                            "market_prob_home": market["probs"]["HOME"],
-                            "market_prob_draw": market["probs"]["DRAW"],
-                            "market_prob_away": market["probs"]["AWAY"],
-                        })
-                    predictions.append(item)
-        group_start = group_end
+    for current in ordered:
+        market = market_by_id.get(str(current["match_id"]))
+        market_at = parse_utc(market["market_snapshot_utc"]) if market and market.get("market_snapshot_utc") else None
+        effective_cutoff = market_at if market_at is not None else current["kickoff"]
+        if market_at is not None and market_at >= current["kickoff"]:
+            continue
+        train = [row for row in ordered if row["kickoff"] < effective_cutoff]
+        train_counts = Counter(row["outcome"] for row in train)
+        if len(train) < initial_train_n or not all(train_counts[label] > 0 for label in CLASSES):
+            continue
+        model = make_model()
+        model.fit([row["features"] for row in train],
+                  [row["outcome"] for row in train])
+        vector = model.predict_proba([current["features"]])[0]
+        probabilities = {label: 0.0 for label in CLASSES}
+        for label, value in zip(model.classes_, vector):
+            probabilities[label] = float(value)
+        probabilities = validate_probability_map(probabilities)
+        item = {
+            "match_key_hash": hashlib.sha256(
+                str(current["match_id"]).encode("utf-8")
+            ).hexdigest()[:24],
+            "kickoff_utc": current["kickoff"].isoformat(),
+            "outcome": current["outcome"],
+            "prob_home": probabilities["HOME"],
+            "prob_draw": probabilities["DRAW"],
+            "prob_away": probabilities["AWAY"],
+            "base_train_n": len(train),
+            "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+        }
+        if market_at is not None:
+            item.update({
+                "market_snapshot_utc": market_at.isoformat(),
+                "market_prob_home": market["probs"]["HOME"],
+                "market_prob_draw": market["probs"]["DRAW"],
+                "market_prob_away": market["probs"]["AWAY"],
+            })
+        predictions.append(item)
     return predictions
-
 
 def write_calibration_oof_predictions(predictions, output=CALIBRATION_OOF_PATH):
     """Replace the OOF calibration dataset atomically; never retain stale rows."""
