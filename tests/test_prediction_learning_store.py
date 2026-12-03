@@ -22,13 +22,14 @@ class PublicForecastArchiveTests(unittest.TestCase):
                          "('fresh-1', 2, 0, 'CONFIRMED')")
         with self.csv.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=[
-                "match_id", "match_name", "kickoff_utc", "prediction",
+                "match_id", "match_name", "generated_at_utc", "kickoff_utc", "prediction",
                 "prob_home", "prob_draw", "prob_away",
                 "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
                 "model_status"])
             writer.writeheader()
             writer.writerow({
                 "match_id": "fresh-1", "match_name": "Alpha - Beta",
+                "generated_at_utc": "2026-11-30T17:00:00+00:00",
                 "kickoff_utc": "2026-11-30T18:00:00+00:00",
                 "prediction": "HOME", "prob_home": ".55",
                 "prob_draw": ".25", "prob_away": ".20",
@@ -49,12 +50,12 @@ class PublicForecastArchiveTests(unittest.TestCase):
         self.assertEqual(result["result_source"], "PRIVATE_DB_NOT_READ")
         with sqlite3.connect(self.db) as conn:
             row = conn.execute("""
-                SELECT actual_outcome, actual_home_score, actual_away_score
+                SELECT actual_outcome, actual_home_score, actual_away_score, generated_at_utc
                 FROM prediction_history
             """).fetchone()
             tables = {r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertEqual(row, (None, None, None))
+        self.assertEqual(row, (None, None, None, "2026-11-30T17:00:00+00:00"))
         self.assertNotIn("validated_match_links", tables)
 
     def test_legacy_private_result_rows_are_purged_and_source_is_untouched(self):
