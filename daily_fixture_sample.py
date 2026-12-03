@@ -17,6 +17,7 @@ from team_form_model_experiment import (
 )
 from goal_markets import predict_goal_markets
 from prediction_feedback_learning import apply_calibrator, load_and_fit, load_validated_calibrator
+from market_divergence_learning import apply_market_calibrator, load_validated_market_calibrator
 
 # Le rapport quotidien conserve les cinq derniers resultats et les sources contextuelles.
 OUT = Path("reports/todays_sample_predictions.csv")
@@ -135,6 +136,9 @@ def main():
     feedback_calibrator = load_validated_calibrator()
     feedback_status = (feedback_calibrator or {}).get("status", {}).get("status", "NOT_AVAILABLE")
     print("CALIBRATEUR FEEDBACK :", feedback_status)
+    market_feedback = load_validated_market_calibrator()
+    market_feedback_status = (market_feedback or {}).get("status", {}).get("status", "NOT_AVAILABLE")
+    print("CALIBRATEUR DIVERGENCE MODELE/MARCHE :", market_feedback_status)
     upcoming, rejected = build_upcoming_dataset(DB_PATH)
     samples, _ = build_team_dataset(DB_PATH)
     counts = Counter(row["outcome"] for row in samples)
@@ -170,7 +174,19 @@ def main():
         market_fields, market_probs = extract_market_snapshot(fixture, now)
         # Le grand ecart reste mesure sur le modele brut; le consensus ne masque pas l'anomalie.
         comparison_status = market_comparison_status(calibrated_probs, market_probs)
-        consensus = market_anchored_probabilities(calibrated_probs, market_probs)
+        # Le calibrateur de divergence, s il est valide, apprend directement
+        # le signal conjoint modele brut + marche. Sinon, consensus prudent existant.
+        learned_consensus = apply_market_calibrator(raw_probs, market_probs, market_feedback)
+        if market_feedback and learned_consensus:
+            consensus = learned_consensus
+            consensus_method = "VALIDATED_MARKET_DIVERGENCE_LEARNER"
+        else:
+            consensus = market_anchored_probabilities(calibrated_probs, market_probs)
+            consensus_method = (("85_PERCENT_MARKET_15_PERCENT_FEEDBACK_CALIBRATED_MODEL"
+                                 if active_feedback else "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL")
+                                if market_probs else
+                                ("VALIDATED_FEEDBACK_CALIBRATOR_MODEL_ONLY" if active_feedback
+                                 else "MODEL_ONLY_NO_FRESH_MARKET"))
         raw_gap_pp = round(max(abs(raw_probs[label] - market_probs[label])
             for label in CLASSES) * 100, 2) if market_probs else ""
         consensus_gap_pp = round(max(abs(consensus[label] - market_probs[label])
@@ -195,7 +211,8 @@ def main():
             "feedback_status": active_feedback_status,
             "feedback_calibrator_created_at_utc": active_feedback_created_at,
             "feedback_history_n": feedback["status"]["history_n"],
-            "consensus_method": ("85_PERCENT_MARKET_15_PERCENT_FEEDBACK_CALIBRATED_MODEL" if active_feedback else "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL") if market_probs else ("VALIDATED_FEEDBACK_CALIBRATOR_MODEL_ONLY" if active_feedback else "MODEL_ONLY_NO_FRESH_MARKET"),
+            "consensus_method": consensus_method,
+            "market_divergence_learning_status": market_feedback_status,
             "consensus_market_gap_pp": consensus_gap_pp,
             "balanced_prediction": max(balanced, key=balanced.get) if balanced else "",
             "balanced_prob_home": round(balanced["HOME"], 6) if balanced else "",
