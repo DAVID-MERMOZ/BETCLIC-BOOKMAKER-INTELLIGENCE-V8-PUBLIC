@@ -559,9 +559,17 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
     if isinstance(messages, str):
         messages = [messages]
     if pending and len(messages) != pending["total_parts"]:
-        raise RuntimeError(
-            "Le nombre de parties de la notification pending a changé; reprise bloquée."
+        _quarantine_pending(
+            state, source_key, pending, previous,
+            "MESSAGE_PAGINATION_CHANGED_BEFORE_BATCH_COMPLETION",
+            state_path, commit_to_git,
         )
+        return {
+            "status": "PENDING_QUARANTINED_PAGINATION_CHANGED",
+            "sent": False,
+            "matches": len(rows),
+            "quarantined": len(pending.get("row_signatures", {})),
+        }
     if not pending:
         pending = state["pending"][source_key]
     sent_parts = set(pending.get("sent_parts", []))
