@@ -94,7 +94,9 @@ class PublicForecastArchiveTests(unittest.TestCase):
         with self.csv.open("w", newline="", encoding="utf-8") as f:
             fields = [
                 "match_id", "match_name", "kickoff_utc", "prediction",
-                "prob_home", "prob_draw", "prob_away", "model_status",
+                "prob_home", "prob_draw", "prob_away",
+                "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
+                "model_status",
                 "competition_name", "market_status", "market_snapshot_utc",
                 "market_prob_home", "market_prob_draw", "market_prob_away",
                 "history_quality", "form_matches_home", "form_matches_away",
