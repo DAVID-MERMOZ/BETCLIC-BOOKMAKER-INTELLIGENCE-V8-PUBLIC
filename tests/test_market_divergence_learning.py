@@ -1,4 +1,6 @@
 import csv
+import hashlib
+import sqlite3
 import sqlite3
 import tempfile
 import unittest
@@ -6,10 +8,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from market_divergence_learning import (
-    CLASSES, apply_market_calibrator, feature_vector,
-    fit_market_divergence_calibrator, load_completed_market_forecasts,
-    load_walk_forward_market_forecasts, combine_archived_and_oof_market_forecasts,
-    valid_probs,
+    CLASSES, apply_market_calibrator, combine_archived_and_oof_market_forecasts,
+    feature_vector, fit_market_divergence_calibrator, load_completed_market_forecasts,
+    load_walk_forward_market_forecasts, valid_probs,
 )
 
 
@@ -62,6 +63,43 @@ class MarketDivergenceLearningTests(unittest.TestCase):
                     .6, .2, .2, .5, .3, .2, "HOME", 2, 0, "AVAILABLE"))
             rows = load_completed_market_forecasts(db)
             self.assertEqual([r["match_id"] for r in rows], ["good"])
+
+    def test_walk_forward_market_archive_is_loaded_and_deduplicated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "oof.csv"
+            kickoff = datetime(2026, 1, 2, 20, tzinfo=timezone.utc)
+            match_id = "betclic-123"
+            key = hashlib.sha256(match_id.encode("utf-8")).hexdigest()[:24]
+            with path.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=[
+                    "match_key_hash", "kickoff_utc", "outcome", "prob_home",
+                    "prob_draw", "prob_away", "base_train_n", "source",
+                    "market_snapshot_utc", "market_prob_home", "market_prob_draw",
+                    "market_prob_away",
+                ])
+                writer.writeheader()
+                writer.writerow({
+                    "match_key_hash": key, "kickoff_utc": kickoff.isoformat(),
+                    "outcome": "HOME", "prob_home": .6, "prob_draw": .2,
+                    "prob_away": .2, "base_train_n": 100,
+                    "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+                    "market_snapshot_utc": (kickoff - timedelta(minutes=30)).isoformat(),
+                    "market_prob_home": .5, "market_prob_draw": .3,
+                    "market_prob_away": .2,
+                })
+                writer.writerow({"match_key_hash": "too-small", "kickoff_utc": kickoff.isoformat(),
+                    "outcome": "HOME", "prob_home": .6, "prob_draw": .2, "prob_away": .2,
+                    "base_train_n": 79, "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+                    "market_snapshot_utc": (kickoff - timedelta(minutes=30)).isoformat(),
+                    "market_prob_home": .5, "market_prob_draw": .3, "market_prob_away": .2})
+            oof = load_walk_forward_market_forecasts(path)
+            self.assertEqual(len(oof), 1)
+            archived = [{"match_id": match_id, "kickoff": kickoff, "outcome": "HOME",
+                         "model_probs": [.55, .25, .20], "market_probs": [.5, .3, .2]}]
+            merged, audit = combine_archived_and_oof_market_forecasts(archived, oof)
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(audit["overlap_deduplicated_n"], 1)
+            self.assertEqual(audit["combined_unique_n"], 1)
 
     def test_disabled_market_calibrator_is_identity(self):
         raw = {"HOME": .5, "DRAW": .3, "AWAY": .2}
