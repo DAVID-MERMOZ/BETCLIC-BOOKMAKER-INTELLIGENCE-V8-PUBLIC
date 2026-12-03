@@ -181,9 +181,11 @@ def build_dataset(db_path=DB_PATH):
             if not candidates:
                 diagnostics["incomplete_1x2"] += 1
                 continue
-            _, probs = max(candidates, key=lambda x: x[0])
+            market_snapshot_at, probs = max(candidates, key=lambda x: x[0])
             outcome = "HOME" if hs > aws else "AWAY" if hs < aws else "DRAW"
-            dataset.append({"match_id": str(match_id), "kickoff": kickoff, "outcome": outcome, "probs": probs})
+            dataset.append({"match_id": str(match_id), "kickoff": kickoff,
+                            "market_snapshot_utc": market_snapshot_at.isoformat(),
+                            "outcome": outcome, "probs": probs})
     dataset.sort(key=lambda x: x["kickoff"])
     return dataset, diagnostics
 
