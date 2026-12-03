@@ -103,6 +103,19 @@ def load_completed_forecasts(db_path=DB_PATH):
             "SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL"
         ).fetchone()[0]
         if raw_columns.issubset(columns):
+            total_raw = conn.execute("""
+                SELECT COUNT(*) FROM prediction_history
+                WHERE model_raw_prob_home IS NOT NULL
+                  AND model_raw_prob_draw IS NOT NULL
+                  AND model_raw_prob_away IS NOT NULL
+            """).fetchone()[0]
+            pending_raw = conn.execute("""
+                SELECT COUNT(*) FROM prediction_history
+                WHERE actual_outcome IS NULL
+                  AND model_raw_prob_home IS NOT NULL
+                  AND model_raw_prob_draw IS NOT NULL
+                  AND model_raw_prob_away IS NOT NULL
+            """).fetchone()[0]
             confirmed_with_raw = conn.execute("""
                 SELECT COUNT(*) FROM prediction_history
                 WHERE actual_outcome IS NOT NULL
@@ -128,6 +141,8 @@ def load_completed_forecasts(db_path=DB_PATH):
                 "status": "RAW_PROBABILITY_COLUMNS_MISSING",
                 "total_snapshots": total_rows,
                 "confirmed_snapshots": confirmed_rows,
+                "total_raw_probability_snapshots": 0,
+                "pending_raw_probability_snapshots": 0,
                 "confirmed_with_raw_probabilities": 0,
                 "eligible_forecasts": 0,
             }, flush=True)
