@@ -13,6 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from prediction_history import ensure_schema as ensure_prediction_history_schema
 from backfill_prediction_history import (
     DB_PATH, PUBLIC_REPO, admissible_row, artifact_names, effective_generated_at,
     list_runs,
@@ -21,6 +22,7 @@ from backfill_prediction_history import (
 
 def ensure_schema(db_path=DB_PATH):
     with sqlite3.connect(db_path) as conn:
+        ensure_prediction_history_schema(conn)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(prediction_history)")}
         if "feedback_status" not in cols:
             conn.execute("ALTER TABLE prediction_history ADD COLUMN feedback_status TEXT")
