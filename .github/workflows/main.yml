@@ -6,7 +6,6 @@ on:
       - main
     paths-ignore:
       - "data/betclic_history.db"
-      - "baseline_market_evaluation.py"
       - "dashboard.py"
       - "requirements.txt"
       - "README.md"
