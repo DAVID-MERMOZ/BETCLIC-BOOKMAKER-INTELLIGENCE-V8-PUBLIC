@@ -404,6 +404,17 @@ jobs:
           rm -f /tmp/betclic_history.db.gz
 
 
+      - name: Verifier la configuration Telegram
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$TELEGRAM_BOT_TOKEN" || { echo "Secret TELEGRAM_BOT_TOKEN manquant"; exit 1; }
+          test -n "$TELEGRAM_CHAT_ID" || { echo "Secret TELEGRAM_CHAT_ID manquant"; exit 1; }
+          echo "Configuration Telegram présente (valeurs masquées)."
+
       - name: Notifier les predictions sur Telegram
         if: success()
         env:
