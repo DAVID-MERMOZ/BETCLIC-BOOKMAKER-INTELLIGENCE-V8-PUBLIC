@@ -9,7 +9,8 @@ import json, os, sqlite3, urllib.parse, urllib.request, urllib.error
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from baseline_market_evaluation import norm, parse_utc, split_teams
+from baseline_market_evaluation import parse_utc, split_teams
+from match_results_report import norm as canonical_team_norm, squad_profile
 
 DB=Path("data/betclic_history.db")
 BASE="https://v3.football.api-sports.io"
@@ -22,7 +23,10 @@ def api_get(endpoint, params, key):
     with urllib.request.urlopen(req,timeout=25) as res:
         body=json.loads(res.read().decode("utf-8"))
         if body.get("errors"):
-            raise RuntimeError("API provider returned errors")
+            # Le message exact permet de distinguer clé invalide, quota, endpoint
+            # non autorisé et paramètres incorrects, sans jamais afficher la clé.
+            details = json.dumps(body.get("errors"), ensure_ascii=False, sort_keys=True)[:700]
+            raise RuntimeError(f"API provider errors: {details}")
         return body.get("response",[])
 
 def ensure_schema(c):
@@ -56,7 +60,8 @@ def request_once(c,key,endpoint,params,api_key,day):
     except Exception as exc:
         result=[]
         status="ERROR_"+type(exc).__name__
-        print("API-Football",endpoint,"échec:",type(exc).__name__)
+        detail = str(exc).replace(api_key, "[REDACTED]")[:700]
+        print("API-Football",endpoint,"échec:",type(exc).__name__,detail)
     c.execute("INSERT OR IGNORE INTO football_context_requests VALUES(?,?,?,?,?)",
               (key,day,endpoint,fetched,status))
     return (result,fetched,status)
@@ -83,7 +88,9 @@ def run(db_path=DB):
             dt=parse_utc(dateval); h,a=split_teams(name)
             if dt and dt.date().isoformat() in dates and h and a and dt>datetime.now(timezone.utc):
                 target.append({"id":str(mid),"date":dt.date().isoformat(),"kickoff":dt,
-                               "home":norm(h),"away":norm(a)})
+                               "home":canonical_team_norm(h),"away":canonical_team_norm(a),
+                               "home_profile":sorted(squad_profile(h)),
+                               "away_profile":sorted(squad_profile(a))})
         fixtures=[]
         requests_before=used_today(c,day)
         for d in dates:
@@ -97,13 +104,18 @@ def run(db_path=DB):
         index=defaultdict(list)
         for x in fixtures:
             try:
-                fx=x["fixture"]; h=norm(x["teams"]["home"]["name"]); a=norm(x["teams"]["away"]["name"])
+                fx=x["fixture"]; home_name=x["teams"]["home"]["name"]; away_name=x["teams"]["away"]["name"]
+                h=canonical_team_norm(home_name); a=canonical_team_norm(away_name)
                 dt=parse_utc(fx["date"])
-                if dt: index[(dt.date().isoformat(),h,a)].append((str(fx["id"]),dt))
+                if dt:
+                    index[(dt.date().isoformat(),h,a,
+                           tuple(sorted(squad_profile(home_name))),
+                           tuple(sorted(squad_profile(away_name))))].append((str(fx["id"]),dt))
             except (KeyError,TypeError): continue
         links=[]; unmatched=ambiguous=0
         for r in target:
-            cand=index.get((r["date"],r["home"],r["away"]),[])
+            cand=index.get((r["date"],r["home"],r["away"],
+                            tuple(r["home_profile"]),tuple(r["away_profile"])),[])
             if len(cand)==1: links.append((r,*cand[0]))
             elif len(cand)>1: ambiguous+=1
             else: unmatched+=1
