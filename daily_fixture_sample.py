@@ -177,7 +177,7 @@ def main():
         # Le calibrateur de divergence, s il est valide, apprend directement
         # le signal conjoint modele brut + marche. Sinon, consensus prudent existant.
         learned_consensus = apply_market_calibrator(raw_probs, market_probs, market_feedback)
-        if market_feedback and learned_consensus:
+        if market_feedback and market_probs and learned_consensus:
             consensus = learned_consensus
             consensus_method = "VALIDATED_MARKET_DIVERGENCE_LEARNER"
         else:
