@@ -52,6 +52,28 @@ def import_snapshots(public_db=PUBLIC_DB, private_db=PRIVATE_DB):
             f"SELECT {cols} FROM public_archive.prediction_history"
         )
         inserted = dst.execute("SELECT changes()").fetchone()[0]
+        # Le CSV source est l’autorité pour generated_at_utc. Corriger les
+        # horodatages précédemment importés depuis l’heure d’exécution, sans
+        # toucher aux résultats privés déjà vérifiés.
+        dst.execute("""
+            UPDATE main.prediction_history AS target
+            SET generated_at_utc=(
+                SELECT source.generated_at_utc
+                FROM public_archive.prediction_history AS source
+                WHERE source.workflow_run_id=target.workflow_run_id
+                  AND source.match_id=target.match_id
+            )
+            WHERE EXISTS (
+                SELECT 1 FROM public_archive.prediction_history AS source
+                WHERE source.workflow_run_id=target.workflow_run_id
+                  AND source.match_id=target.match_id
+                  AND source.generated_at_utc IS NOT NULL
+                  AND source.generated_at_utc<>target.generated_at_utc
+                  AND source.model_raw_prob_home IS NOT NULL
+                  AND source.model_raw_prob_draw IS NOT NULL
+                  AND source.model_raw_prob_away IS NOT NULL
+            )
+        """)
         total = dst.execute("SELECT COUNT(*) FROM main.prediction_history").fetchone()[0]
         imported = dst.execute(
             "SELECT COUNT(*) FROM main.prediction_history WHERE workflow_run_id IN "
