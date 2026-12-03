@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 from team_form_model_experiment import (team_form, evaluate, fit_final_model, team_key,
                                         latest_complete_1x2_snapshot, prediction_action_status,
                                         team_form_features, _history_from_provider_rows,
-                                        public_evaluation_summary)
+                                        public_evaluation_summary, build_calibration_oof_predictions)
 from baseline_market_evaluation import CLASSES
 from daily_fixture_sample import market_anchored_probabilities
 
@@ -124,6 +124,30 @@ class TeamFormTests(unittest.TestCase):
         self.assertAlmostEqual(sum(result[2].values()), 1.0, places=8)
         self.assertEqual(set(result[2]), set(CLASSES))
 
+
+    def test_market_paired_oof_training_stops_at_market_snapshot_time(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        samples = []
+        for i in range(83):
+            samples.append({
+                "match_id": str(i),
+                "kickoff": start + timedelta(days=i),
+                "outcome": ("HOME", "DRAW", "AWAY")[i % 3],
+                "features": [float((i + j) % 5) for j in range(16)],
+            })
+        target_id = "82"
+        market_rows = [{
+            "match_id": target_id,
+            "market_snapshot_utc": (start + timedelta(days=80)).isoformat(),
+            "probs": {"HOME": .5, "DRAW": .3, "AWAY": .2},
+        }]
+        rows = build_calibration_oof_predictions(samples, market_rows)
+        target = next(row for row in rows
+                      if row["match_key_hash"] == __import__("hashlib").sha256(
+                          target_id.encode()).hexdigest()[:24])
+        self.assertEqual(target["base_train_n"], 80)
+        self.assertEqual(target["market_snapshot_utc"],
+                         (start + timedelta(days=80)).isoformat())
 
     def test_large_model_market_divergence_is_flagged_for_review(self):
         from team_form_model_experiment import market_comparison_status
