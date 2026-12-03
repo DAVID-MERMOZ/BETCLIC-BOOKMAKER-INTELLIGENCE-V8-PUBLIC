@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backfill_prediction_history import (admissible_row, audit_existing_database, audit_name_date_crosswalk, effective_generated_at)
+from backfill_prediction_history import (admissible_row, audit_existing_database, audit_name_date_crosswalk, effective_generated_at, ensure_backfill_checkpoint, load_processed_artifact_ids, mark_artifact_processed)
 
 
 class BackfillValidationTests(unittest.TestCase):
@@ -106,6 +106,30 @@ class BackfillDatabaseAuditTests(unittest.TestCase):
                     conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0],
                     1,
                 )
+
+
+class BackfillCheckpointTests(unittest.TestCase):
+    def test_completed_artifacts_are_checkpointed_and_not_reprocessed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "history.db"
+            ensure_backfill_checkpoint(db_path)
+            self.assertEqual(load_processed_artifact_ids(db_path), set())
+            mark_artifact_processed(
+                "artifact-123", "run-456", "model-report",
+                "2026-12-01T12:00:00Z", 14, 12, db_path,
+            )
+            self.assertEqual(load_processed_artifact_ids(db_path), {"artifact-123"})
+            # Re-marking the same artifact is idempotent and preserves first record.
+            mark_artifact_processed(
+                "artifact-123", "run-456", "model-report",
+                "2026-12-01T12:00:00Z", 99, 99, db_path,
+            )
+            with sqlite3.connect(db_path) as conn:
+                row = conn.execute("""
+                    SELECT eligible_rows, inserted_rows
+                    FROM prediction_backfill_artifacts WHERE artifact_id='artifact-123'
+                """).fetchone()
+            self.assertEqual(row, (14, 12))
 
 
 class HistoricalCrosswalkTests(unittest.TestCase):
