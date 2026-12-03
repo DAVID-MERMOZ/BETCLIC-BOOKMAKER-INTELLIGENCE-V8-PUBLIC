@@ -196,6 +196,8 @@ def load_completed_forecasts(db_path=DB_PATH):
         "status": "AUDITED",
         "total_snapshots": total_rows,
         "confirmed_snapshots": confirmed_rows,
+        "total_raw_probability_snapshots": total_raw,
+        "pending_raw_probability_snapshots": pending_raw,
         "confirmed_with_raw_probabilities": confirmed_with_raw,
         "pre_kickoff_raw_snapshots": pre_kickoff_rows,
         "unique_eligible_forecasts": len(selected),
