@@ -257,7 +257,9 @@ def main():
             "web_research_items_json": json.dumps(fixture.get("web_research", {}).get("items", []), ensure_ascii=False),
             "feature_definition": payload.get("feature_definition", ""),
             "note": ("Calibrateur de divergence modele/marche valide applique; apprentissage chronologique confirme."
-                     if market_feedback and market_probs else CONSENSUS_NOTE),
+                     if market_feedback and market_probs else
+                     CONSENSUS_NOTE if market_probs else
+                     "Aucune cote Betclic pre-match fraiche; probabilites modele seules, sans consensus marche."),
         }
         rows.append(row)
 
