@@ -1,5 +1,6 @@
 """Modele de forme des equipes: validation chronologique walk-forward."""
 import csv
+import hashlib
 import json
 import sqlite3
 from collections import Counter, defaultdict
@@ -238,6 +239,74 @@ def build_team_dataset(db_path=DB_PATH):
 def make_model():
     return LogisticRegression(C=0.1, solver="lbfgs", max_iter=2000,
                               random_state=42)
+
+
+
+CALIBRATION_OOF_PATH = Path("reports/team_form_oof_predictions.csv")
+
+
+def build_calibration_oof_predictions(samples, initial_train_n=MIN_TRAINING_MATCHES):
+    """Build strict expanding-window OOF forecasts for a separate calibration dataset.
+
+    Every target kickoff is predicted only from earlier completed fixtures.
+    The output is intentionally separate from the live prediction archive.
+    """
+    ordered = sorted(samples, key=lambda row: (row["kickoff"], str(row["match_id"])))
+    predictions = []
+    group_start = 0
+    while group_start < len(ordered):
+        kickoff = ordered[group_start]["kickoff"]
+        group_end = group_start + 1
+        while group_end < len(ordered) and ordered[group_end]["kickoff"] == kickoff:
+            group_end += 1
+        if group_start >= initial_train_n:
+            train = [row for row in ordered if row["kickoff"] < kickoff]
+            train_counts = Counter(row["outcome"] for row in train)
+            if len(train) >= initial_train_n and all(train_counts[label] > 0 for label in CLASSES):
+                model = make_model()
+                model.fit([row["features"] for row in train],
+                          [row["outcome"] for row in train])
+                current_group = ordered[group_start:group_end]
+                vectors = model.predict_proba([row["features"] for row in current_group])
+                for current, vector in zip(current_group, vectors):
+                    probabilities = {label: 0.0 for label in CLASSES}
+                    for label, value in zip(model.classes_, vector):
+                        probabilities[label] = float(value)
+                    probabilities = validate_probability_map(probabilities)
+                    predictions.append({
+                        "match_key_hash": hashlib.sha256(
+                            str(current["match_id"]).encode("utf-8")
+                        ).hexdigest()[:24],
+                        "kickoff_utc": current["kickoff"].isoformat(),
+                        "outcome": current["outcome"],
+                        "prob_home": probabilities["HOME"],
+                        "prob_draw": probabilities["DRAW"],
+                        "prob_away": probabilities["AWAY"],
+                        "base_train_n": len(train),
+                        "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+                    })
+        group_start = group_end
+    return predictions
+
+
+def write_calibration_oof_predictions(predictions, output=CALIBRATION_OOF_PATH):
+    """Replace the OOF calibration dataset atomically; never retain stale rows."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fields = [
+        "match_key_hash", "kickoff_utc", "outcome", "prob_home",
+        "prob_draw", "prob_away", "base_train_n", "source",
+    ]
+    temp = output.with_suffix(output.suffix + ".tmp")
+    with temp.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(predictions)
+        stream.flush()
+        import os
+        os.fsync(stream.fileno())
+    temp.replace(output)
+    return len(predictions)
 
 
 def evaluate(samples, market_rows):
@@ -643,6 +712,16 @@ def main():
     print("Rejets agreges :", rejected)
     print("Diagnostic marche :", market_diag)
     result = evaluate(samples, market_rows)
+    calibration_oof = build_calibration_oof_predictions(samples)
+    write_calibration_oof_predictions(calibration_oof)
+    result["calibration_oof_predictions_n"] = len(calibration_oof)
+    result["calibration_oof_source"] = "TEAM_FORM_EXPANDING_WINDOW_OOF"
+    print("TEAM_FORM_CALIBRATION_OOF_SUMMARY :", {
+        "predictions": len(calibration_oof),
+        "minimum_base_train_n": min((r["base_train_n"] for r in calibration_oof), default=0),
+        "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
+        "status": "READY_FOR_FEEDBACK_EVALUATION" if len(calibration_oof) >= 80 else "INSUFFICIENT_OOF_HISTORY",
+    })
     print("Evaluation :", public_evaluation_summary(result))
     # L'entrainement final utilise tous les labels disponibles des trois classes.
     # La validation walk-forward est distincte du statut de maturite production.
