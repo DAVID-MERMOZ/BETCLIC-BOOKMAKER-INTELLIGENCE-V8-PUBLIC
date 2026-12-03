@@ -15,11 +15,10 @@ on:
       - "database_diagnostic.py"
       - "odds_analysis.py"
       - "match_validation_registry.py"
-      - "telegram_notify.py"
-      - "telegram_dedup.py"
       - "lightweight_change_collector.py"
       - "targeted_market_refresh.py"
       - "reports/telegram_prediction_state.json"
+      - "reports/telegram_delivery_recovery.json"
       - "prediction_history_evaluation.py"
       - ".github/workflows/calibration-candidate-audit.yml"
 
