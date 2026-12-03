@@ -144,6 +144,27 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM prediction_history").fetchone()[0], 5)
 
 
+    def test_raw_timing_audit_reports_pending_prematch_coverage_separately(self):
+        from prediction_feedback_learning import audit_raw_probability_timing
+
+        rows = [
+            {"match_id": "m1", "generated_at_utc": "2026-12-01T17:00:00Z",
+             "kickoff_utc": "2026-12-01T20:00:00Z"},
+            {"match_id": "m1", "generated_at_utc": "2026-12-01T18:00:00Z",
+             "kickoff_utc": "2026-12-01T20:00:00Z"},
+            {"match_id": "m2", "generated_at_utc": "2026-12-01T21:00:00Z",
+             "kickoff_utc": "2026-12-01T20:00:00Z"},
+            {"match_id": "m3", "generated_at_utc": "not-a-date",
+             "kickoff_utc": "2026-12-01T20:00:00Z"},
+        ]
+        audit = audit_raw_probability_timing(rows)
+        self.assertEqual(audit, {
+            "pre_kickoff_snapshots": 2,
+            "pre_kickoff_unique_matches": 1,
+            "post_kickoff_snapshots": 1,
+            "invalid_timestamp_snapshots": 1,
+        })
+
     def test_legacy_confirmed_rows_without_raw_probabilities_are_not_misused(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "legacy.db"
