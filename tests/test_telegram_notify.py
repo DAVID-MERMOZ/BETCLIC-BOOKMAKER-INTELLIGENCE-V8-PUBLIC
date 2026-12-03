@@ -1,7 +1,9 @@
 import unittest
 import json
+import socket
+from urllib.error import URLError
 from html.parser import HTMLParser
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from telegram_notify import build_message, build_messages, format_kickoff, send_telegram
 
 
@@ -133,6 +135,28 @@ class TelegramNotificationTests(unittest.TestCase):
         request = opener.call_args.args[0]
         self.assertIn("secret-token", request.full_url)
         self.assertEqual(request.get_header("Content-type"), "application/json")
+
+
+    def test_send_telegram_retries_temporary_dns_failure_before_connecting(self):
+        response = Mock()
+        response.read.return_value = b'{"ok": true}'
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        opener = Mock(side_effect=[
+            URLError(socket.gaierror("temporary name resolution failure")),
+            response,
+        ])
+        with patch("telegram_notify.time.sleep") as sleep:
+            self.assertTrue(send_telegram("test", "token", "123", opener=opener))
+        self.assertEqual(opener.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+
+    def test_send_telegram_does_not_retry_ambiguous_timeout(self):
+        opener = Mock(side_effect=TimeoutError("read timed out"))
+        with self.assertRaisesRegex(RuntimeError, "non répété"):
+            send_telegram("test", "token", "123", opener=opener)
+        self.assertEqual(opener.call_count, 1)
 
 
     def test_long_message_is_truncated_only_between_complete_html_blocks(self):
