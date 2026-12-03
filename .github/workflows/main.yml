@@ -104,7 +104,7 @@ jobs:
                 echo "Calibrateur feedback prive restaure et valide (holdout + rolling)."
               else
                 rm -f artifacts/feedback_calibrator.joblib
-                echo "Ancien calibrateur sans preuve rolling ignore ; predictions non calibre es jusqu'a validation."
+                echo "Ancien calibrateur sans preuve rolling ignore ; predictions sans calibrage jusqu'a validation."
               fi
             else
               echo "Aucun calibrateur feedback durable : fonctionnement sans calibration."
