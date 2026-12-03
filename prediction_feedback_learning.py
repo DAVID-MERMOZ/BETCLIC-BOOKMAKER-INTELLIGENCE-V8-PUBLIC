@@ -334,6 +334,81 @@ def _chronological_split(rows):
     return [], []
 
 
+def rolling_calibration_evaluation(rows, initial_train_n=50, batch_size=5):
+    """Strict expanding-window evaluation of fixed C=0.1 feedback calibration.
+
+    Test batches are predicted only from earlier fixtures. Simultaneous kickoff
+    groups are never split. This is a second, independent robustness gate in
+    addition to the final chronological holdout.
+    """
+    ordered = sorted(rows, key=lambda r: (r["kickoff"], str(r["match_id"])))
+    if len(ordered) <= initial_train_n:
+        return {"status": "INSUFFICIENT_ROWS", "test_n": 0, "folds_n": 0}
+    cursor = min(initial_train_n, len(ordered))
+    if cursor < len(ordered):
+        boundary = ordered[cursor - 1]["kickoff"]
+        while cursor < len(ordered) and ordered[cursor]["kickoff"] == boundary:
+            cursor += 1
+    train = list(ordered[:cursor])
+    evaluated = []
+    folds = []
+    while cursor < len(ordered):
+        start = cursor
+        kickoff = ordered[cursor]["kickoff"]
+        while cursor < len(ordered) and ordered[cursor]["kickoff"] == kickoff:
+            cursor += 1
+        while cursor < len(ordered) and cursor - start < batch_size:
+            kickoff = ordered[cursor]["kickoff"]
+            while cursor < len(ordered) and ordered[cursor]["kickoff"] == kickoff:
+                cursor += 1
+        test = ordered[start:cursor]
+        if set(r["outcome"] for r in train) != set(CLASSES):
+            train.extend(test)
+            continue
+        model = LogisticRegression(C=0.1, solver="lbfgs", max_iter=2000,
+                                   random_state=42)
+        model.fit([log_features(r["probs"]) for r in train],
+                  [r["outcome"] for r in train])
+        raw_probs = [r["probs"] for r in test]
+        calibrated_probs = _model_predictions(model, test)
+        raw_score = metrics(test, raw_probs)
+        calibrated_score = metrics(test, calibrated_probs)
+        evaluated.extend(zip(test, raw_probs, calibrated_probs))
+        folds.append({
+            "train_n": len(train), "test_n": len(test),
+            "train_last_kickoff": train[-1]["kickoff"].isoformat(),
+            "test_first_kickoff": test[0]["kickoff"].isoformat(),
+            "raw_brier": round(raw_score["brier"], 6),
+            "calibrated_brier": round(calibrated_score["brier"], 6),
+            "raw_logloss": round(raw_score["logloss"], 6),
+            "calibrated_logloss": round(calibrated_score["logloss"], 6),
+        })
+        train.extend(test)
+    if len(evaluated) < 20 or len(folds) < 3:
+        return {
+            "status": "INSUFFICIENT_ROLLING_HOLDOUT",
+            "test_n": len(evaluated), "folds_n": len(folds),
+            "folds": folds,
+        }
+    test_rows = [item[0] for item in evaluated]
+    raw = metrics(test_rows, [item[1] for item in evaluated])
+    calibrated = metrics(test_rows, [item[2] for item in evaluated])
+    brier_gain = raw["brier"] - calibrated["brier"]
+    logloss_gain = raw["logloss"] - calibrated["logloss"]
+    passed = brier_gain >= MIN_BRIER_GAIN and logloss_gain >= MIN_LOGLOSS_GAIN
+    return {
+        "status": "PASSED_BOTH_METRICS" if passed else "FAILED_ROLLING_GAIN_GATE",
+        "test_n": len(test_rows), "folds_n": len(folds),
+        "raw_brier": round(raw["brier"], 6),
+        "calibrated_brier": round(calibrated["brier"], 6),
+        "raw_logloss": round(raw["logloss"], 6),
+        "calibrated_logloss": round(calibrated["logloss"], 6),
+        "brier_gain": round(brier_gain, 6),
+        "logloss_gain": round(logloss_gain, 6),
+        "folds": folds,
+    }
+
+
 def fit_feedback_calibrator(rows):
     """Fit only after chronological holdout proves minimum gains on both scores."""
     status = {
@@ -343,6 +418,9 @@ def fit_feedback_calibrator(rows):
         "raw_logloss": "", "calibrated_logloss": "",
         "brier_gain": "", "logloss_gain": "",
         "activation_reason": "Minimum 80 unique completed pre-match forecasts required.",
+        "rolling_validation_status": "NOT_EVALUATED",
+        "rolling_test_n": 0, "rolling_folds_n": 0,
+        "rolling_brier_gain": "", "rolling_logloss_gain": "",
     }
     if len(rows) < MIN_HISTORY:
         status["activation_reason"] = (
@@ -357,8 +435,18 @@ def fit_feedback_calibrator(rows):
     # outcomes prematurely.
     remainder = len(rows) % FEEDBACK_AUDIT_INTERVAL
     audit_n = len(rows) - remainder
-    audit_rows = rows[:audit_n]
+    audit_rows = rows[-audit_n:]
     status["audit_sample_n"] = audit_n
+    rolling = rolling_calibration_evaluation(rows)
+    status["rolling_validation_status"] = rolling["status"]
+    status["rolling_test_n"] = rolling.get("test_n", 0)
+    status["rolling_folds_n"] = rolling.get("folds_n", 0)
+    status["rolling_raw_brier"] = rolling.get("raw_brier", "")
+    status["rolling_calibrated_brier"] = rolling.get("calibrated_brier", "")
+    status["rolling_raw_logloss"] = rolling.get("raw_logloss", "")
+    status["rolling_calibrated_logloss"] = rolling.get("calibrated_logloss", "")
+    status["rolling_brier_gain"] = rolling.get("brier_gain", "")
+    status["rolling_logloss_gain"] = rolling.get("logloss_gain", "")
     status["next_audit_at"] = audit_n + FEEDBACK_AUDIT_INTERVAL
     train, holdout = _chronological_split(audit_rows)
     status["train_n"], status["holdout_n"] = len(train), len(holdout)
@@ -391,6 +479,12 @@ def fit_feedback_calibrator(rows):
         status["status"] = "FEEDBACK_DISABLED_NO_ROBUST_HOLDOUT_GAIN"
         status["activation_reason"] = (
             "Calibration must improve holdout Brier by >=0.002 and Log Loss by >=0.005.")
+        return {"model": None, "status": status}
+    if rolling["status"] != "PASSED_BOTH_METRICS":
+        status["status"] = "FEEDBACK_DISABLED_NO_ROLLING_HOLDOUT_GAIN"
+        status["activation_reason"] = (
+            "Fixed C=0.1 calibration must also improve both Brier and Log Loss "
+            "on at least 20 strictly walk-forward predictions across at least 3 folds.")
         return {"model": None, "status": status}
 
     final_model = LogisticRegression(C=0.1, solver="lbfgs", max_iter=2000,
@@ -444,6 +538,14 @@ def save_validated_calibrator(fitted, output=CALIBRATOR_PATH):
     status = fitted.get("status", {})
     if status.get("status") != "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT":
         return False
+    if status.get("rolling_validation_status") != "PASSED_BOTH_METRICS":
+        return False
+    if int(status.get("rolling_test_n", 0)) < 20 or int(status.get("rolling_folds_n", 0)) < 3:
+        return False
+    if float(status.get("rolling_brier_gain", -1)) < MIN_BRIER_GAIN:
+        return False
+    if float(status.get("rolling_logloss_gain", -1)) < MIN_LOGLOSS_GAIN:
+        return False
     model = fitted["model"]
     if set(getattr(model, "classes_", ())) != set(CLASSES):
         return False
@@ -483,9 +585,18 @@ def load_validated_calibrator(path=CALIBRATOR_PATH):
             return None
         if tuple(payload.get("classes", ())) != CLASSES:
             return None
-        if payload.get("status", {}).get("status") != (
+        payload_status = payload.get("status", {})
+        if payload_status.get("status") != (
             "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT"
         ):
+            return None
+        if payload_status.get("rolling_validation_status") != "PASSED_BOTH_METRICS":
+            return None
+        if int(payload_status.get("rolling_test_n", 0)) < 20 or int(payload_status.get("rolling_folds_n", 0)) < 3:
+            return None
+        if float(payload_status.get("rolling_brier_gain", -1)) < MIN_BRIER_GAIN:
+            return None
+        if float(payload_status.get("rolling_logloss_gain", -1)) < MIN_LOGLOSS_GAIN:
             return None
         if set(getattr(model, "classes_", ())) != set(CLASSES):
             return None
