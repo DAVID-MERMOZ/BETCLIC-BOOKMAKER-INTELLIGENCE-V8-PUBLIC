@@ -22,7 +22,6 @@ on:
       - "reports/telegram_prediction_state.json"
       - "prediction_history_evaluation.py"
       - ".github/workflows/calibration-candidate-audit.yml"
-      - ".github/workflows/main.yml"
 
   workflow_dispatch:
 
