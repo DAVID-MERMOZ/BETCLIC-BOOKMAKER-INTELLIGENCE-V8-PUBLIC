@@ -437,6 +437,8 @@ def fit_feedback_calibrator(rows):
     audit_n = len(rows) - remainder
     audit_rows = rows[-audit_n:]
     status["audit_sample_n"] = audit_n
+    status["audit_first_kickoff_utc"] = audit_rows[0]["kickoff"].isoformat()
+    status["audit_last_kickoff_utc"] = audit_rows[-1]["kickoff"].isoformat()
     rolling = rolling_calibration_evaluation(rows)
     status["rolling_validation_status"] = rolling["status"]
     status["rolling_test_n"] = rolling.get("test_n", 0)
