@@ -6,6 +6,8 @@ chronologique ET validation walk-forward, en battant le modele brut et le marche
 """
 import csv
 import hashlib
+import csv
+import hashlib
 import math
 import os
 import sqlite3
@@ -20,6 +22,7 @@ CLASSES = ("HOME", "DRAW", "AWAY")
 DB_PATH = Path("data/betclic_history.db")
 MODEL_PATH = Path("artifacts/market_divergence_calibrator.joblib")
 STATUS_PATH = Path("reports/market_divergence_learning_status.json")
+OOF_PATH = Path("reports/team_form_oof_predictions.csv")
 MIN_HISTORY = 80
 MIN_TRAIN = 50
 MIN_HOLDOUT = 20
@@ -223,6 +226,41 @@ def combine_archived_and_oof_market_forecasts(archived, oof):
                       "overlap_deduplicated_n": len(overlap - conflicts),
                       "conflicting_same_id_excluded_n": len(conflicts),
                       "combined_unique_n": len(combined)}
+
+def load_walk_forward_market_forecasts(csv_path=OOF_PATH):
+    """Load walk-forward OOF rows paired with a timestamped Betclic market snapshot."""
+    path = Path(csv_path)
+    if not path.is_file():
+        return []
+    grouped = {}
+    conflicts = set()
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            if row.get("source") != "TEAM_FORM_EXPANDING_WINDOW_OOF":
+                continue
+            try:
+                if int(row.get("base_train_n") or 0) < 80:
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                continue
+            kickoff = parse_time(row.get("kickoff_utc"))
+            market_at = parse_time(row.get("market_snapshot_utc"))
+            if kickoff is None or market_at is None or market_at >= kickoff:
+                continue
+            model = valid_probs({"HOME": row.get("prob_home"), "DRAW": row.get("prob_draw"), "AWAY": row.get("prob_away")})
+            market = valid_probs({"HOME": row.get("market_prob_home"), "DRAW": row.get("market_prob_draw"), "AWAY": row.get("market_prob_away")})
+            outcome = row.get("outcome")
+            key = (row.get("match_key_hash") or "").strip()
+            if not key or outcome not in CLASSES or model is None or market is None:
+                continue
+            item = {"match_id": key, "kickoff": kickoff, "generated": market_at, "outcome": outcome, "model_probs": model, "market_probs": market, "source": "WALK_FORWARD_OOF"}
+            if key in grouped and (grouped[key]["outcome"] != item["outcome"] or grouped[key]["kickoff"] != item["kickoff"] or grouped[key]["model_probs"] != item["model_probs"] or grouped[key]["market_probs"] != item["market_probs"]):
+                conflicts.add(key)
+            else:
+                grouped[key] = item
+    for key in conflicts:
+        grouped.pop(key, None)
+    return sorted(grouped.values(), key=lambda r: (r["kickoff"], r["match_id"]))
 
 def _split(rows):
     ordered = sorted(rows, key=lambda r: (r["kickoff"], r["match_id"]))
