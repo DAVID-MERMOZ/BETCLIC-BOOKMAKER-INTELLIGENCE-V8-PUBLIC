@@ -102,6 +102,50 @@ def audit_raw_probability_timing(rows):
     }
 
 
+
+OOF_PATH = Path("reports/team_form_oof_predictions.csv")
+
+
+def load_walk_forward_oof_forecasts(csv_path=OOF_PATH):
+    """Load unique historical forecasts produced by strict expanding-window replay."""
+    path = Path(csv_path)
+    if not path.is_file():
+        return []
+    grouped = {}
+    conflicts = set()
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            if row.get("source") != "TEAM_FORM_EXPANDING_WINDOW_OOF":
+                continue
+            key = (row.get("match_key_hash") or "").strip()
+            kickoff = parse_time(row.get("kickoff_utc"))
+            if not key or kickoff is None or row.get("outcome") not in CLASSES:
+                continue
+            try:
+                if int(row.get("base_train_n") or 0) < 80:
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                continue
+            probs = valid_probs(row)
+            if probs is None:
+                continue
+            item = {
+                "match_id": key, "kickoff": kickoff,
+                "outcome": row["outcome"], "probs": probs,
+            }
+            if key in grouped and (
+                grouped[key]["outcome"] != item["outcome"]
+                or grouped[key]["kickoff"] != item["kickoff"]
+                or grouped[key]["probs"] != item["probs"]
+            ):
+                conflicts.add(key)
+            else:
+                grouped[key] = item
+    for key in conflicts:
+        grouped.pop(key, None)
+    return sorted(grouped.values(), key=lambda row: (row["kickoff"], row["match_id"]))
+
+
 def load_completed_forecasts(db_path=DB_PATH):
     """Return one latest valid strictly pre-kickoff forecast per confirmed match."""
     path = Path(db_path).resolve()
@@ -410,8 +454,20 @@ def load_validated_calibrator(path=CALIBRATOR_PATH):
 
 
 def load_and_fit(db_path=DB_PATH, status_path=STATUS_PATH):
-    rows = load_completed_forecasts(db_path)
+    archived_rows = load_completed_forecasts(db_path)
+    oof_rows = load_walk_forward_oof_forecasts()
+    if len(archived_rows) >= MIN_HISTORY:
+        rows, source = archived_rows, "ARCHIVED_RAW_PREMATCH_FEEDBACK"
+    elif len(oof_rows) >= MIN_HISTORY:
+        rows, source = oof_rows, "TEAM_FORM_EXPANDING_WINDOW_OOF"
+    elif len(oof_rows) > len(archived_rows):
+        rows, source = oof_rows, "TEAM_FORM_EXPANDING_WINDOW_OOF_INSUFFICIENT"
+    else:
+        rows, source = archived_rows, "ARCHIVED_RAW_PREMATCH_INSUFFICIENT"
     fitted = fit_feedback_calibrator(rows)
+    fitted["status"]["dataset_source"] = source
+    fitted["status"]["archived_raw_history_n"] = len(archived_rows)
+    fitted["status"]["walk_forward_oof_n"] = len(oof_rows)
     persisted = save_validated_calibrator(fitted)
     fitted["status"]["durable_calibrator_saved"] = persisted
     write_status(fitted["status"], status_path)
