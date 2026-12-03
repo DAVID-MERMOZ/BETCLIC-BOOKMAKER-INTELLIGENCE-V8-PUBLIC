@@ -18,7 +18,7 @@ class CalibrationRollingAuditTests(unittest.TestCase):
             }[outcome]
             rows.append({
                 "match_id": f"m-{i}",
-                "kickoff": start + timedelta(hours=i),
+                "kickoff": start + timedelta(hours=(49 if i == 50 else i)),
                 "outcome": outcome,
                 "probs": probs,
             })
@@ -27,7 +27,7 @@ class CalibrationRollingAuditTests(unittest.TestCase):
             rows, initial_train_n=50, batch_size=5
         )
         self.assertEqual(result["status"], "ROLLING_WALK_FORWARD_DIAGNOSTIC_ONLY")
-        self.assertEqual(result["test_n"], 40)
+        self.assertEqual(result["test_n"], 39)
         self.assertGreaterEqual(result["folds_n"], 8)
         for fold in result["folds"]:
             self.assertLess(
