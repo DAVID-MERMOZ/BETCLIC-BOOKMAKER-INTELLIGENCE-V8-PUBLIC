@@ -91,10 +91,25 @@ def load_completed_forecasts(db_path=DB_PATH):
         tables = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
         if "prediction_history" not in tables:
+            print("FEEDBACK_HISTORY_AUDIT :", {
+                "status": "PREDICTION_HISTORY_TABLE_MISSING",
+                "eligible_forecasts": 0,
+            }, flush=True)
             return []
         columns = {r[1] for r in conn.execute("PRAGMA table_info(prediction_history)")}
         raw_columns = {"model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away"}
+        total_rows = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
+        confirmed_rows = conn.execute(
+            "SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL"
+        ).fetchone()[0]
         if raw_columns.issubset(columns):
+            confirmed_with_raw = conn.execute("""
+                SELECT COUNT(*) FROM prediction_history
+                WHERE actual_outcome IS NOT NULL
+                  AND model_raw_prob_home IS NOT NULL
+                  AND model_raw_prob_draw IS NOT NULL
+                  AND model_raw_prob_away IS NOT NULL
+            """).fetchone()[0]
             rows = [dict(r) for r in conn.execute("""
                 SELECT match_id, generated_at_utc, kickoff_utc,
                        model_raw_prob_home AS prob_home,
@@ -109,6 +124,13 @@ def load_completed_forecasts(db_path=DB_PATH):
             """)]
         else:
             # Sans probabilites brutes, l'entree n'est pas comparable au calibrateur.
+            print("FEEDBACK_HISTORY_AUDIT :", {
+                "status": "RAW_PROBABILITY_COLUMNS_MISSING",
+                "total_snapshots": total_rows,
+                "confirmed_snapshots": confirmed_rows,
+                "confirmed_with_raw_probabilities": 0,
+                "eligible_forecasts": 0,
+            }, flush=True)
             return []
 
     grouped = defaultdict(list)
@@ -149,6 +171,21 @@ def load_completed_forecasts(db_path=DB_PATH):
             "outcome": outcome, "probs": forecasts[-1]["probs"],
         })
     selected.sort(key=lambda r: (r["kickoff"], r["match_id"]))
+    pre_kickoff_rows = sum(
+        1 for row in rows
+        if parse_time(row.get("generated_at_utc"))
+        and parse_time(row.get("kickoff_utc"))
+        and parse_time(row.get("generated_at_utc")) < parse_time(row.get("kickoff_utc"))
+    )
+    print("FEEDBACK_HISTORY_AUDIT :", {
+        "status": "AUDITED",
+        "total_snapshots": total_rows,
+        "confirmed_snapshots": confirmed_rows,
+        "confirmed_with_raw_probabilities": confirmed_with_raw,
+        "pre_kickoff_raw_snapshots": pre_kickoff_rows,
+        "unique_eligible_forecasts": len(selected),
+        "excluded_invalid_or_conflicting": max(0, confirmed_with_raw - pre_kickoff_rows),
+    }, flush=True)
     return selected
 
 
