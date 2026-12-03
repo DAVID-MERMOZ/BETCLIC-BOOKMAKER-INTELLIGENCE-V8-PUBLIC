@@ -107,6 +107,37 @@ def merge_prediction_history(conn):
     print("prediction_history :", count)
 
 
+def merge_backfill_artifact_checkpoints(conn):
+    """Preserve private backfill progress across fresh GitHub Actions runners."""
+    if not table_exists(conn, "remote", "prediction_backfill_artifacts"):
+        print("prediction_backfill_artifacts : absente de la sauvegarde distante.")
+        return
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS main.prediction_backfill_artifacts (
+            artifact_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            artifact_name TEXT NOT NULL,
+            artifact_created_at_utc TEXT NOT NULL,
+            processed_at_utc TEXT NOT NULL,
+            eligible_rows INTEGER NOT NULL DEFAULT 0,
+            inserted_rows INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    conn.execute("""
+        INSERT OR IGNORE INTO main.prediction_backfill_artifacts (
+            artifact_id, run_id, artifact_name, artifact_created_at_utc,
+            processed_at_utc, eligible_rows, inserted_rows
+        )
+        SELECT artifact_id, run_id, artifact_name, artifact_created_at_utc,
+               processed_at_utc, eligible_rows, inserted_rows
+        FROM remote.prediction_backfill_artifacts
+    """)
+    count = conn.execute(
+        "SELECT COUNT(*) FROM main.prediction_backfill_artifacts"
+    ).fetchone()[0]
+    print("prediction_backfill_artifacts :", count)
+
+
 def merge_validated_match_links(conn):
     """Preserve les liaisons de resultats humainement confirmees."""
     if not table_exists(conn, "remote", "validated_match_links"):
@@ -210,6 +241,7 @@ def merge_databases(remote_path):
         conn.execute("ATTACH DATABASE ? AS remote", (str(remote_path),))
 
         merge_prediction_history(conn)
+        merge_backfill_artifact_checkpoints(conn)
         merge_validated_match_links(conn)
 
         if table_exists(conn, "remote", "matches"):
@@ -353,7 +385,7 @@ def merge_databases(remote_path):
         conn.commit()
         print("FUSION SQLITE : SUCCES")
 
-        for table in ("matches", "odds_history", "odds_alerts", "provider_results", "provider_collection_days", "prediction_history", "validated_match_links"):
+        for table in ("matches", "odds_history", "odds_alerts", "provider_results", "provider_collection_days", "prediction_history", "prediction_backfill_artifacts", "validated_match_links"):
             if table_exists(conn, "main", table):
                 count = conn.execute(
                     f"SELECT COUNT(*) FROM main.{table}"
