@@ -74,6 +74,8 @@ def ensure_schema(conn):
         "model_raw_prob_home": "REAL",
         "model_raw_prob_draw": "REAL",
         "model_raw_prob_away": "REAL",
+        "feedback_status": "TEXT",
+        "feedback_calibrator_created_at_utc": "TEXT",
         "history_quality": "TEXT",
         "market_status": "TEXT",
         "market_snapshot_utc": "TEXT",
@@ -141,6 +143,8 @@ def persist_predictions(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                 _float_or_none(row.get("model_raw_prob_home")),
                 _float_or_none(row.get("model_raw_prob_draw")),
                 _float_or_none(row.get("model_raw_prob_away")),
+                row.get("feedback_status") or None,
+                row.get("feedback_calibrator_created_at_utc") or None,
                 row.get("history_quality"), row.get("market_status"),
                 row.get("market_snapshot_utc") or None,
                 _float_or_none(row.get("market_prob_home")),
@@ -164,12 +168,13 @@ def persist_predictions(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
                     workflow_run_id, match_id, match_name, generated_at_utc,
                     kickoff_utc, prediction, prob_home, prob_draw, prob_away,
                     model_status, model_raw_prob_home, model_raw_prob_draw,
-                    model_raw_prob_away, history_quality, market_status,
+                    model_raw_prob_away, feedback_status, feedback_calibrator_created_at_utc,
+                    history_quality, market_status,
                     market_snapshot_utc, market_prob_home, market_prob_draw,
                     market_prob_away, action_status, goal_model_status,
                     lambda_home, lambda_away, over_1_5, under_1_5,
                     over_2_5, under_2_5, over_3_5, under_3_5, btts_yes, btts_no
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, values)
             inserted += cursor.rowcount
 
