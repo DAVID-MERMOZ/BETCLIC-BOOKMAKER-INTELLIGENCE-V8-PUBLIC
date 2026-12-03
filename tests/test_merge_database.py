@@ -47,6 +47,37 @@ class MergeDatabaseCheckpointTests(unittest.TestCase):
 
 
 
+    def test_private_backfill_artifact_checkpoints_survive_database_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            local = Path(directory) / "local.db"
+            remote = Path(directory) / "remote.db"
+            sqlite3.connect(local).close()
+            with sqlite3.connect(remote) as conn:
+                conn.execute("""
+                    CREATE TABLE prediction_backfill_artifacts (
+                        artifact_id TEXT PRIMARY KEY, run_id TEXT NOT NULL,
+                        artifact_name TEXT NOT NULL, artifact_created_at_utc TEXT NOT NULL,
+                        processed_at_utc TEXT NOT NULL, eligible_rows INTEGER NOT NULL,
+                        inserted_rows INTEGER NOT NULL
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO prediction_backfill_artifacts VALUES (
+                        'artifact-1', 'run-1', 'report', '2026-12-01T00:00:00Z',
+                        '2026-12-01T00:01:00Z', 20, 18
+                    )
+                """)
+            with patch.object(merge_database, "LOCAL_DB", local):
+                merge_database.merge_databases(remote)
+                merge_database.merge_databases(remote)
+            with sqlite3.connect(local) as conn:
+                rows = conn.execute("""
+                    SELECT artifact_id, eligible_rows, inserted_rows
+                    FROM prediction_backfill_artifacts
+                """).fetchall()
+            self.assertEqual(rows, [("artifact-1", 20, 18)])
+
+
     def test_confirmed_match_links_are_preserved_and_conflicts_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             local = Path(directory) / "local.db"
