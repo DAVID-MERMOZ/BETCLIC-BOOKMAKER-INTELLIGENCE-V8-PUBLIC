@@ -1,6 +1,7 @@
 import csv
 import sqlite3
 import tempfile
+import joblib
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -154,6 +155,7 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
         self.assertEqual(fitted["status"]["audit_sample_n"], 80)
         self.assertEqual(fitted["status"]["next_audit_at"], 90)
         self.assertIsNotNone(fitted["model"])
+        self.assertEqual(fitted["status"]["rolling_validation_status"], "PASSED_BOTH_METRICS")
 
     def test_feedback_advances_training_sample_on_ten_match_milestone(self):
         fitted = fit_feedback_calibrator(make_rows(90))
@@ -161,6 +163,7 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
         self.assertEqual(fitted["status"]["audit_sample_n"], 90)
         self.assertEqual(fitted["status"]["next_audit_at"], 100)
         self.assertIsNotNone(fitted["model"])
+        self.assertEqual(fitted["status"]["rolling_validation_status"], "PASSED_BOTH_METRICS")
 
     def test_active_calibrator_preserves_probability_mapping(self):
         raw = {"HOME": 0.8, "DRAW": 0.1, "AWAY": 0.1}
@@ -176,6 +179,9 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                          "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT")
         self.assertGreaterEqual(fitted["status"]["brier_gain"], 0.002)
         self.assertGreaterEqual(fitted["status"]["logloss_gain"], 0.005)
+        self.assertEqual(fitted["status"]["rolling_validation_status"], "PASSED_BOTH_METRICS")
+        self.assertGreaterEqual(fitted["status"]["rolling_brier_gain"], 0.002)
+        self.assertGreaterEqual(fitted["status"]["rolling_logloss_gain"], 0.005)
         calibrated = apply_calibrator([0.8, 0.1, 0.1], fitted)
         self.assertAlmostEqual(sum(calibrated), 1.0, places=9)
         self.assertNotEqual(calibrated, [0.8, 0.1, 0.1])
@@ -192,6 +198,22 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
             self.assertAlmostEqual(sum(calibrated.values()), 1.0, places=9)
             self.assertEqual(loaded["status"]["status"],
                              "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT")
+            self.assertEqual(loaded["status"]["rolling_validation_status"],
+                             "PASSED_BOTH_METRICS")
+
+    def test_old_single_holdout_calibrator_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old-feedback.joblib"
+            fitted = fit_feedback_calibrator(make_rows())
+            joblib.dump({
+                "schema_version": 1,
+                "classes": list(CLASSES),
+                "status": {
+                    "status": "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT"
+                },
+                "model": fitted["model"],
+            }, path)
+            self.assertIsNone(load_validated_calibrator(path))
 
     def test_disabled_or_invalid_calibrator_is_never_persisted_or_loaded(self):
         with tempfile.TemporaryDirectory() as tmp:
