@@ -12,6 +12,7 @@ from sklearn.linear_model import LogisticRegression
 
 from prediction_feedback_learning import (
     CLASSES, OOF_PATH, _chronological_split, load_walk_forward_oof_forecasts,
+    load_completed_forecasts, combine_archived_and_oof_forecasts,
     log_features, metrics, _model_predictions,
 )
 
@@ -150,9 +151,30 @@ def evaluate_candidates(rows):
 
 
 if __name__ == "__main__":
-    rows = load_walk_forward_oof_forecasts(OOF_PATH)
-    result = evaluate_candidates(rows)
-    result["fixed_method_rolling_walk_forward"] = evaluate_fixed_logistic_walk_forward(rows)
+    oof_rows = load_walk_forward_oof_forecasts(OOF_PATH)
+    archived_rows = load_completed_forecasts()
+    combined_rows, merge_audit = combine_archived_and_oof_forecasts(
+        archived_rows, oof_rows
+    )
+    result = {
+        "status": "DIAGNOSTIC_ONLY_NOT_PROMOTED",
+        "dataset_sources": {
+            "archived_raw_pre_match_n": len(archived_rows),
+            "walk_forward_oof_n": len(oof_rows),
+            "merge_audit": merge_audit,
+        },
+        "oof_only_candidate_holdout": evaluate_candidates(oof_rows),
+        "combined_candidate_holdout": evaluate_candidates(combined_rows),
+        "oof_only_fixed_method_rolling_walk_forward":
+            evaluate_fixed_logistic_walk_forward(oof_rows),
+        "combined_fixed_method_rolling_walk_forward":
+            evaluate_fixed_logistic_walk_forward(combined_rows),
+        "note": (
+            "Diagnostic only. Combined evaluation uses the same deduplicated "
+            "archive+OOF source as the production feedback trainer. No candidate "
+            "is selected or persisted by this script."
+        ),
+    }
     Path("reports").mkdir(exist_ok=True)
     Path("reports/calibration_candidates.json").write_text(
         json.dumps(result, indent=2, sort_keys=True), encoding="utf-8"
