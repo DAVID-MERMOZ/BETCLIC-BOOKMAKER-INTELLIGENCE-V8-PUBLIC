@@ -246,13 +246,14 @@ def make_model():
 CALIBRATION_OOF_PATH = Path("reports/team_form_oof_predictions.csv")
 
 
-def build_calibration_oof_predictions(samples, initial_train_n=MIN_TRAINING_MATCHES):
+def build_calibration_oof_predictions(samples, market_rows=None, initial_train_n=MIN_TRAINING_MATCHES):
     """Build strict expanding-window OOF forecasts for a separate calibration dataset.
 
     Every target kickoff is predicted only from earlier completed fixtures.
     The output is intentionally separate from the live prediction archive.
     """
     ordered = sorted(samples, key=lambda row: (row["kickoff"], str(row["match_id"])))
+    market_by_id = {str(row["match_id"]): row for row in (market_rows or [])}
     predictions = []
     group_start = 0
     while group_start < len(ordered):
@@ -274,7 +275,8 @@ def build_calibration_oof_predictions(samples, initial_train_n=MIN_TRAINING_MATC
                     for label, value in zip(model.classes_, vector):
                         probabilities[label] = float(value)
                     probabilities = validate_probability_map(probabilities)
-                    predictions.append({
+                    market = market_by_id.get(str(current["match_id"]))
+                    item = {
                         "match_key_hash": hashlib.sha256(
                             str(current["match_id"]).encode("utf-8")
                         ).hexdigest()[:24],
@@ -285,7 +287,15 @@ def build_calibration_oof_predictions(samples, initial_train_n=MIN_TRAINING_MATC
                         "prob_away": probabilities["AWAY"],
                         "base_train_n": len(train),
                         "source": "TEAM_FORM_EXPANDING_WINDOW_OOF",
-                    })
+                    }
+                    if market and market.get("market_snapshot_utc"):
+                        item.update({
+                            "market_snapshot_utc": market["market_snapshot_utc"],
+                            "market_prob_home": market["probs"]["HOME"],
+                            "market_prob_draw": market["probs"]["DRAW"],
+                            "market_prob_away": market["probs"]["AWAY"],
+                        })
+                    predictions.append(item)
         group_start = group_end
     return predictions
 
@@ -297,6 +307,8 @@ def write_calibration_oof_predictions(predictions, output=CALIBRATION_OOF_PATH):
     fields = [
         "match_key_hash", "kickoff_utc", "outcome", "prob_home",
         "prob_draw", "prob_away", "base_train_n", "source",
+        "market_snapshot_utc", "market_prob_home", "market_prob_draw",
+        "market_prob_away",
     ]
     temp = output.with_suffix(output.suffix + ".tmp")
     with temp.open("w", newline="", encoding="utf-8") as stream:
@@ -734,7 +746,7 @@ def main():
     print("Rejets agreges :", rejected)
     print("Diagnostic marche :", market_diag)
     result = evaluate(samples, market_rows)
-    calibration_oof = build_calibration_oof_predictions(samples)
+    calibration_oof = build_calibration_oof_predictions(samples, market_rows)
     write_calibration_oof_predictions(calibration_oof)
     result["calibration_oof_predictions_n"] = len(calibration_oof)
     result["calibration_oof_source"] = "TEAM_FORM_EXPANDING_WINDOW_OOF"
