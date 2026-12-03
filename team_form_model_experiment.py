@@ -4,7 +4,7 @@ import hashlib
 import json
 import sqlite3
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
@@ -259,7 +259,10 @@ def build_calibration_oof_predictions(samples, market_rows=None, initial_train_n
     for current in ordered:
         market = market_by_id.get(str(current["match_id"]))
         market_at = parse_utc(market["market_snapshot_utc"]) if market and market.get("market_snapshot_utc") else None
-        effective_cutoff = market_at if market_at is not None else current["kickoff"]
+        # Un résultat n est pas forcément disponible à l heure du coup d envoi.
+        # Marge conservatrice de 3h pour exclure les matchs encore en cours.
+        effective_cutoff = (market_at - timedelta(hours=3)
+                            if market_at is not None else current["kickoff"])
         if market_at is not None and market_at >= current["kickoff"]:
             continue
         train = [row for row in ordered if row["kickoff"] < effective_cutoff]
