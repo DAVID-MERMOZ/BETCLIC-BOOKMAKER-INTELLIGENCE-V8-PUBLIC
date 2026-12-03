@@ -162,7 +162,7 @@ def load_state(path=STATE_PATH):
     path = Path(path)
     if not path.exists():
         return {
-            "version": 3, "sources": {}, "pending": {},
+            "version": 3, "sources": {}, "pending": {}, "quarantined": [],
             "_needs_persist": False,
         }
     try:
@@ -229,11 +229,20 @@ def load_state(path=STATE_PATH):
                 "Entrée pending Telegram invalide; envoi bloqué par sécurité."
             )
         sent_parts = entry.get("sent_parts", [])
-        if not isinstance(sent_parts, list) or any(
-            not isinstance(index, int) or index < 0 for index in sent_parts
-        ):
+        uncertain_parts = entry.get("uncertain_parts", [])
+        attempting_parts = entry.get("attempting_parts", [])
+        for indexes in (sent_parts, uncertain_parts, attempting_parts):
+            if not isinstance(indexes, list) or any(
+                not isinstance(index, int) or index < 0 for index in indexes
+            ):
+                raise RuntimeError(
+                    "Progression pending Telegram invalide; envoi bloqué par sécurité."
+                )
+        if (set(sent_parts) & set(uncertain_parts)
+                or set(sent_parts) & set(attempting_parts)
+                or set(uncertain_parts) & set(attempting_parts)):
             raise RuntimeError(
-                "Progression pending Telegram invalide; envoi bloqué par sécurité."
+                "États de parties Telegram contradictoires; envoi bloqué par sécurité."
             )
         try:
             total_parts = max(0, int(entry.get("total_parts", 0)))
@@ -255,13 +264,25 @@ def load_state(path=STATE_PATH):
             "signature": str(entry["signature"]),
             "row_signatures": row_signatures,
             "sent_parts": sorted(set(sent_parts)),
+            "uncertain_parts": sorted(set(uncertain_parts)),
+            "attempting_parts": sorted(set(attempting_parts)),
             "total_parts": total_parts,
             "revision": (bool(entry["revision"]) if "revision" in entry else None),
             "legacy": legacy,
         }
 
+    raw_quarantined = state.get("quarantined", [])
+    if not isinstance(raw_quarantined, list) or any(
+        not isinstance(item, dict) for item in raw_quarantined
+    ):
+        raise RuntimeError(
+            "Archive de quarantaine Telegram invalide; envoi bloqué par sécurité."
+        )
+    quarantined = list(raw_quarantined)
+
     normalized = {
         "version": 3, "sources": sources, "pending": pending_state,
+        "quarantined": quarantined,
     }
     normalized["_needs_persist"] = normalized != state
     return normalized
@@ -356,6 +377,43 @@ def save_state(state, path=STATE_PATH, commit_to_git=None):
             ) from None
 
 
+def _quarantine_pending(state, source_key, pending, previous, reason,
+                         state_path, commit_to_git):
+    """Archive an obsolete/ambiguous batch and advance its signatures at-most-once."""
+    if pending.get("legacy") or not pending.get("row_signatures"):
+        raise RuntimeError(
+            "Notification Telegram legacy sans signatures par match; "
+            "récupération automatique impossible."
+        )
+    state.setdefault("quarantined", []).append({
+        "source": source_key,
+        "signature": pending["signature"],
+        "row_signatures": dict(pending["row_signatures"]),
+        "sent_parts": list(pending.get("sent_parts", [])),
+        "uncertain_parts": sorted(set(
+            pending.get("uncertain_parts", [])
+            + pending.get("attempting_parts", [])
+            + [
+                index for index in range(pending.get("total_parts", 0))
+                if index not in pending.get("sent_parts", [])
+            ]
+        )),
+        "total_parts": pending.get("total_parts", 0),
+        "revision": pending.get("revision"),
+        "reason": reason,
+        "quarantined_at_utc": datetime.now(timezone.utc).isoformat(),
+    })
+    source = previous or {
+        "predictions": {}, "match_count": 0, "sent_at_utc": "",
+    }
+    source.setdefault("predictions", {}).update(pending["row_signatures"])
+    source.pop("legacy_signature", None)
+    source["match_count"] = len(source["predictions"])
+    state["sources"][source_key] = source
+    state["pending"].pop(source_key, None)
+    save_state(state, state_path, commit_to_git=commit_to_git)
+
+
 def process_predictions(rows, token, chat_id, run_url, source_key,
                         message_builder, sender, state_path=STATE_PATH,
                         commit_to_git=None):
@@ -430,15 +488,56 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
         if pending:
             if (pending["signature"] != update_signature
                     or pending["row_signatures"] != updates):
-                raise RuntimeError(
-                    "Une notification Telegram précédente est incomplète; "
-                    "signature différente détectée. État pending conservé et nouvel envoi bloqué."
+                _quarantine_pending(
+                    state, source_key, pending, previous,
+                    "CURRENT_PREDICTIONS_CHANGED_BEFORE_BATCH_COMPLETION",
+                    state_path, commit_to_git,
                 )
-            revision = pending["revision"]
-            messages = message_builder(
-                [entry["row"] for entry in changed_entries],
-                run_url, revision=revision,
-            )
+                previous = state["sources"][source_key]
+                previous_predictions = previous.get("predictions", {})
+                changed_entries = [
+                    entry for entry in entries
+                    if previous_predictions.get(entry["key_hash"]) != entry["signature"]
+                ]
+                if not changed_entries:
+                    return {
+                        "status": "PENDING_QUARANTINED_NO_NEW_CHANGES",
+                        "sent": False,
+                        "matches": len(rows),
+                        "quarantined": len(pending["row_signatures"]),
+                    }
+                revision = any(
+                    entry["key_hash"] in previous_predictions
+                    for entry in changed_entries
+                )
+                updates = {
+                    entry["key_hash"]: entry["signature"]
+                    for entry in changed_entries
+                }
+                update_signature = _updates_signature(updates)
+                messages = message_builder(
+                    [entry["row"] for entry in changed_entries],
+                    run_url, revision=revision,
+                )
+                if isinstance(messages, str):
+                    messages = [messages]
+                state["pending"][source_key] = {
+                    "signature": update_signature,
+                    "row_signatures": updates,
+                    "sent_parts": [],
+                    "uncertain_parts": [],
+                    "attempting_parts": [],
+                    "total_parts": len(messages),
+                    "revision": revision,
+                }
+                save_state(state, state_path, commit_to_git=commit_to_git)
+                pending = state["pending"][source_key]
+            else:
+                revision = pending["revision"]
+                messages = message_builder(
+                    [entry["row"] for entry in changed_entries],
+                    run_url, revision=revision,
+                )
         else:
             messages = message_builder(
                 [entry["row"] for entry in changed_entries],
@@ -450,6 +549,8 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
                 "signature": update_signature,
                 "row_signatures": updates,
                 "sent_parts": [],
+                "uncertain_parts": [],
+                "attempting_parts": [],
                 "total_parts": len(messages),
                 "revision": revision,
             }
@@ -464,12 +565,38 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
     if not pending:
         pending = state["pending"][source_key]
     sent_parts = set(pending.get("sent_parts", []))
+    uncertain_parts = set(pending.get("uncertain_parts", []))
+    attempting_parts = set(pending.get("attempting_parts", []))
+
+    # A runner crash after marking a part as attempting is delivery-ambiguous.
+    # Never replay it automatically: Telegram sendMessage has no idempotency key.
+    if attempting_parts:
+        uncertain_parts.update(attempting_parts)
+        pending["attempting_parts"] = []
+        pending["uncertain_parts"] = sorted(uncertain_parts)
+        state["pending"][source_key] = pending
+        save_state(state, state_path, commit_to_git=commit_to_git)
 
     for index, message in enumerate(messages):
-        if index in sent_parts:
+        if index in sent_parts or index in uncertain_parts:
             continue
-        sender(message, token, chat_id)
+        attempting_parts.add(index)
+        pending["attempting_parts"] = sorted(attempting_parts)
+        state["pending"][source_key] = pending
+        save_state(state, state_path, commit_to_git=commit_to_git)
+        try:
+            sender(message, token, chat_id)
+        except Exception:
+            attempting_parts.discard(index)
+            uncertain_parts.add(index)
+            pending["attempting_parts"] = sorted(attempting_parts)
+            pending["uncertain_parts"] = sorted(uncertain_parts)
+            state["pending"][source_key] = pending
+            save_state(state, state_path, commit_to_git=commit_to_git)
+            raise
+        attempting_parts.discard(index)
         sent_parts.add(index)
+        pending["attempting_parts"] = sorted(attempting_parts)
         pending["sent_parts"] = sorted(sent_parts)
         state["pending"][source_key] = pending
         save_state(state, state_path, commit_to_git=commit_to_git)
@@ -483,15 +610,30 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
     source["sent_at_utc"] = datetime.now(timezone.utc).isoformat()
     state["sources"][source_key] = source
     state["pending"].pop(source_key, None)
+    if uncertain_parts:
+        state.setdefault("quarantined", []).append({
+            "source": source_key,
+            "signature": pending["signature"],
+            "row_signatures": dict(pending.get("row_signatures", {})),
+            "sent_parts": sorted(sent_parts),
+            "uncertain_parts": sorted(uncertain_parts),
+            "total_parts": len(messages),
+            "revision": revision,
+            "reason": "TELEGRAM_DELIVERY_OUTCOME_AMBIGUOUS_NOT_REPLAYED",
+            "quarantined_at_utc": datetime.now(timezone.utc).isoformat(),
+        })
     save_state(state, state_path, commit_to_git=commit_to_git)
 
-    if revision:
+    if uncertain_parts:
+        status = "DELIVERY_UNCERTAIN_SKIPPED"
+    elif revision:
         status = "REVISION_SENT"
     elif previous and previous.get("predictions"):
         status = "NEW_PREDICTIONS_SENT"
     else:
         status = "FIRST_TABLE_SENT"
     return {
-        "status": status, "sent": True,
+        "status": status, "sent": bool(sent_parts),
         "matches": len(changed_entries), "messages": len(messages),
+        "uncertain_parts": sorted(uncertain_parts),
     }
