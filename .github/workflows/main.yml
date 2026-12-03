@@ -21,6 +21,9 @@ on:
       - "targeted_market_refresh.py"
       - "reports/telegram_prediction_state.json"
       - "prediction_history_evaluation.py"
+      - "calibration_candidate_audit.py"
+      - ".github/workflows/calibration-candidate-audit.yml"
+      - ".github/workflows/main.yml"
 
   workflow_dispatch:
 
