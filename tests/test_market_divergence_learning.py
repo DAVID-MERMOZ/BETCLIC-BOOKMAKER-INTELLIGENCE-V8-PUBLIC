@@ -54,6 +54,10 @@ class MarketDivergenceLearningTests(unittest.TestCase):
                     "wrong-score", (start + timedelta(hours=1)).isoformat(),
                     (start + timedelta(hours=3)).isoformat(), start.isoformat(),
                     .6, .2, .2, .5, .3, .2, "AWAY", 2, 0, "AVAILABLE"))
+                conn.execute("INSERT INTO prediction_history VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                    "stale-market", (start + timedelta(hours=4)).isoformat(),
+                    (start + timedelta(hours=5)).isoformat(), start.isoformat(),
+                    .6, .2, .2, .5, .3, .2, "HOME", 2, 0, "AVAILABLE"))
             rows = load_completed_market_forecasts(db)
             self.assertEqual([r["match_id"] for r in rows], ["good"])
 
