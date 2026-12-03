@@ -179,6 +179,7 @@ jobs:
         env:
           FOOTBALL_DATA_API_TOKEN: ${{ secrets.FOOTBALL_DATA_API_TOKEN }}
         run: python football_data_probe.py
+        continue-on-error: true
 
       - name: Collecter les resultats termines Football-Data
         timeout-minutes: 5
