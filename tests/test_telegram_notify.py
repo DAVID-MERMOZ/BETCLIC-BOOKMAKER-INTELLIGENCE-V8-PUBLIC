@@ -419,14 +419,18 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(result["status"], "REVISION_SENT")
         self.assertEqual(sender.call_count, 2)
 
-    def test_failed_telegram_send_does_not_advance_state_and_can_retry(self):
-        failing = Mock(side_effect=RuntimeError("temporary Telegram failure"))
+    def test_ambiguous_telegram_failure_is_not_automatically_replayed(self):
+        failing = Mock(side_effect=RuntimeError("ambiguous Telegram failure"))
         with self.assertRaises(RuntimeError):
             self._process(self.rows, failing)
         sender = Mock()
         result = self._process(self.rows, sender)
-        self.assertEqual(result["status"], "FIRST_TABLE_SENT")
-        self.assertEqual(sender.call_count, 1)
+        self.assertEqual(result["status"], "DELIVERY_UNCERTAIN_SKIPPED")
+        self.assertEqual(sender.call_count, 0)
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertFalse(state["pending"])
+        self.assertEqual(len(state["quarantined"]), 1)
+        self.assertEqual(state["quarantined"][0]["uncertain_parts"], [0])
 
     def test_repeated_concurrent_workflow_result_is_idempotent_after_first_commit(self):
         sender = Mock()
@@ -509,7 +513,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(len(entry["predictions"]), 1)
         self.assertNotIn("legacy_signature", entry)
 
-    def test_partial_message_failure_retries_only_unsent_parts(self):
+    def test_partial_message_failure_skips_ambiguous_part_and_sends_unattempted_parts(self):
         from telegram_dedup import process_predictions
 
         messages = ["part-1", "part-2", "part-3"]
@@ -519,7 +523,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
         def fail_on_second(message, token, chat_id):
             attempts.append(message)
             if len(attempts) == 2:
-                raise RuntimeError("temporary failure")
+                raise RuntimeError("ambiguous failure")
 
         with self.assertRaises(RuntimeError):
             process_predictions(
@@ -529,7 +533,10 @@ class TelegramHybridDedupTests(unittest.TestCase):
             )
         self.assertEqual(attempts, ["part-1", "part-2"])
         pending = json.loads(self.state_path.read_text(encoding="utf-8"))["pending"]
-        self.assertEqual(pending["todays_sample_predictions.csv"]["sent_parts"], [0])
+        entry = pending["todays_sample_predictions.csv"]
+        self.assertEqual(entry["sent_parts"], [0])
+        self.assertEqual(entry["uncertain_parts"], [1])
+        self.assertEqual(entry["attempting_parts"], [])
 
         retry_sender = Mock()
         result = process_predictions(
@@ -537,10 +544,10 @@ class TelegramHybridDedupTests(unittest.TestCase):
             "todays_sample_predictions.csv", builder, retry_sender,
             state_path=self.state_path, commit_to_git=False,
         )
-        self.assertEqual(result["status"], "FIRST_TABLE_SENT")
-        self.assertEqual([call.args[0] for call in retry_sender.call_args_list], ["part-2", "part-3"])
+        self.assertEqual(result["status"], "DELIVERY_UNCERTAIN_SKIPPED")
+        self.assertEqual([call.args[0] for call in retry_sender.call_args_list], ["part-3"])
 
-    def test_new_signature_does_not_overwrite_incomplete_notification(self):
+    def test_new_signature_quarantines_incomplete_notification_and_sends_revision(self):
         from telegram_dedup import process_predictions
 
         messages = ["part-1", "part-2"]
@@ -549,7 +556,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
         def fail_on_second(message, token, chat_id):
             attempts.append(message)
             if message == "part-2":
-                raise RuntimeError("temporary Telegram failure")
+                raise RuntimeError("ambiguous Telegram failure")
 
         with self.assertRaises(RuntimeError):
             process_predictions(
@@ -558,27 +565,25 @@ class TelegramHybridDedupTests(unittest.TestCase):
                 lambda rows, url, revision=False: messages,
                 fail_on_second, state_path=self.state_path, commit_to_git=False,
             )
-        before = json.loads(self.state_path.read_text(encoding="utf-8"))
-        pending_before = before["pending"]["todays_sample_predictions.csv"]
 
         changed = [dict(
             self.rows[0], prediction_1x2="DRAW",
             prob_home="0.20", prob_draw="0.60", prob_away="0.20",
         )]
         retry_sender = Mock()
-        with self.assertRaisesRegex(RuntimeError, "notification Telegram précédente est incomplète"):
-            process_predictions(
-                changed, "token", "chat", "https://example.test/run",
-                "todays_sample_predictions.csv",
-                lambda rows, url, revision=False: ["new-revision"],
-                retry_sender, state_path=self.state_path, commit_to_git=False,
-            )
+        result = process_predictions(
+            changed, "token", "chat", "https://example.test/run",
+            "todays_sample_predictions.csv",
+            lambda rows, url, revision=False: ["new-revision"],
+            retry_sender, state_path=self.state_path, commit_to_git=False,
+        )
 
         after = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            after["pending"]["todays_sample_predictions.csv"], pending_before
-        )
-        self.assertEqual(retry_sender.call_count, 0)
+        self.assertEqual(result["status"], "REVISION_SENT")
+        self.assertEqual(retry_sender.call_count, 1)
+        self.assertEqual(retry_sender.call_args.args[0], "new-revision")
+        self.assertFalse(after["pending"])
+        self.assertEqual(len(after["quarantined"]), 1)
         self.assertEqual(attempts, ["part-1", "part-2"])
 
     def test_notification_workflows_share_serialized_concurrency_group(self):
