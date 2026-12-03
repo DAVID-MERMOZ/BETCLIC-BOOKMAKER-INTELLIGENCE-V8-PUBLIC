@@ -20,6 +20,7 @@ from goal_markets import predict_goal_markets
 from odds_movement import summarize_1x2_movement
 from odds_news_research import research_match_news
 from prediction_feedback_learning import apply_calibrator, load_and_fit, load_validated_calibrator
+from market_divergence_learning import (apply_market_calibrator, load_and_fit_market_divergence, load_validated_market_calibrator)
 from prediction_history import ensure_schema as ensure_prediction_history_schema
 from provider_result_training_dataset import load_provider_result_matches
 
@@ -564,6 +565,18 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
     active_feedback = feedback if feedback.get("model") is not None else previous_calibrator
     active_feedback_status = (active_feedback or {}).get("status", {}).get("status", feedback["status"]["status"])
     active_feedback_created_at = (active_feedback or {}).get("created_at_utc", "")
+
+    # Le calibrateur joint modele/marche a priorite; il remplace le calibrateur
+    # modele-seul afin d'eviter d'appliquer deux corrections incompatibles.
+    divergence_feedback = load_and_fit_market_divergence(feedback_db)
+    previous_divergence = load_validated_market_calibrator()
+    active_divergence = (divergence_feedback if divergence_feedback.get("model") is not None
+                         else previous_divergence)
+    active_divergence_status = (active_divergence or {}).get("status", {}).get(
+        "status", divergence_feedback["status"]["status"])
+    active_divergence_created_at = (active_divergence or {}).get("created_at_utc", "")
+    active_divergence_history_n = (active_divergence or {}).get("status", {}).get(
+        "history_n", divergence_feedback["status"].get("history_n", 0))
     upcoming, rejected = build_upcoming_dataset(db_path)
     history_for_goals = load_history_from_db(db_path)
     predictions = []
@@ -574,7 +587,11 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
             for label, p in zip(model.classes_, vector):
                 probs[label] = float(p)
             raw_probs = validate_probability_map(probs)
-            probs = apply_calibrator(raw_probs, active_feedback)
+            market_probs = row["market_snapshot"][2] if row.get("market_snapshot") else None
+            if active_divergence and active_divergence.get("model") is not None and market_probs:
+                probs = apply_market_calibrator(raw_probs, market_probs, active_divergence)
+            else:
+                probs = apply_calibrator(raw_probs, active_feedback)
             probs = validate_probability_map(probs)
             goal_probs = predict_goal_markets(history_for_goals, *split_team_keys(row["match_name"]), row["kickoff"])
             predictions.append({**row, "raw_probs": raw_probs, "probs": probs,
@@ -590,6 +607,8 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
             "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
             "model_status",
             "feedback_status", "feedback_calibrator_created_at_utc", "feedback_history_n",
+            "market_divergence_status", "market_divergence_calibrator_created_at_utc",
+            "market_divergence_history_n",
             "form_matches_home", "form_matches_away", "history_quality",
             "market_status", "market_snapshot_utc", "market_prob_home",
             "market_prob_draw", "market_prob_away", "edge_home_pp",
@@ -613,6 +632,9 @@ def train_and_predict(samples, db_path=DB_PATH, evaluation_status=None):
                 "feedback_status": active_feedback_status,
                 "feedback_calibrator_created_at_utc": active_feedback_created_at,
                 "feedback_history_n": feedback["status"]["history_n"],
+                "market_divergence_status": active_divergence_status,
+                "market_divergence_calibrator_created_at_utc": active_divergence_created_at,
+                "market_divergence_history_n": active_divergence_history_n,
                 "form_matches_home": row["form_matches_home"],
                 "form_matches_away": row["form_matches_away"],
                 "history_quality": row["history_quality"],
