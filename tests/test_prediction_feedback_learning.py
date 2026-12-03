@@ -144,6 +144,29 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM prediction_history").fetchone()[0], 5)
 
 
+    def test_legacy_confirmed_rows_without_raw_probabilities_are_not_misused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.db"
+            with sqlite3.connect(path) as conn:
+                conn.execute("""
+                    CREATE TABLE prediction_history (
+                        match_id TEXT, generated_at_utc TEXT, kickoff_utc TEXT,
+                        prob_home REAL, prob_draw REAL, prob_away REAL,
+                        actual_outcome TEXT, actual_home_score INTEGER,
+                        actual_away_score INTEGER
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO prediction_history VALUES (
+                        'legacy-1', '2025-01-01T17:00:00+00:00',
+                        '2025-01-01T20:00:00+00:00', .55, .25, .20,
+                        'HOME', 2, 0
+                    )
+                """)
+            # Historical consensus probabilities are not silently relabelled
+            # as raw model probabilities for the feedback calibrator.
+            self.assertEqual(load_completed_forecasts(path), [])
+
     def test_archived_forecast_becomes_feedback_eligible_after_confirmed_result(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
