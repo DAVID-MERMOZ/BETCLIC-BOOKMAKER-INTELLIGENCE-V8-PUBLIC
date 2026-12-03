@@ -24,6 +24,7 @@ MIN_HOLDOUT = 20
 MIN_BRIER_GAIN = 0.002
 MIN_LOGLOSS_GAIN = 0.005
 SCHEMA_VERSION = 1
+MAX_MARKET_AGE_MINUTES = 120
 
 
 def parse_time(value):
@@ -119,6 +120,10 @@ def load_completed_market_forecasts(db_path=DB_PATH):
         if not kickoff or not generated or not market_at:
             continue
         if not (market_at <= generated < kickoff):
+            continue
+        # N utiliser que le snapshot Betclic frais réellement admissible au moment
+        # de la prediction; les anciens snapshots ne doivent pas apprendre le signal.
+        if (generated - market_at).total_seconds() > MAX_MARKET_AGE_MINUTES * 60:
             continue
         try:
             hs, aws = int(row["actual_home_score"]), int(row["actual_away_score"])
