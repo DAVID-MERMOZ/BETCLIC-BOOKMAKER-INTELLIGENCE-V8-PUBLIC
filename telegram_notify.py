@@ -6,7 +6,9 @@ import csv
 import html
 import json
 import os
+import socket
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -232,20 +234,44 @@ def send_telegram(message, token, chat_id, opener=urlopen):
         "disable_web_page_preview": True,
     }).encode("utf-8")
     request = Request(endpoint, data=payload, headers={"Content-Type": "application/json"})
-    try:
-        with opener(request, timeout=20) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        # Keep diagnostics useful without exposing the bot token or request URL.
+    # Retry only failures that happen before an HTTP request can be delivered.
+    # A timeout/reset after transmission is ambiguous: retrying sendMessage could
+    # create a duplicate because Telegram has no idempotency key for this method.
+    for attempt in range(3):
         try:
-            detail = json.loads(exc.read().decode("utf-8")).get("description", "")
-        except (ValueError, UnicodeDecodeError):
-            detail = ""
-        detail = str(detail)[:300]
-        suffix = f" — {detail}" if detail else ""
-        raise RuntimeError(f"Échec Telegram HTTP {exc.code}{suffix}.") from None
-    except (URLError, TimeoutError) as exc:
-        raise RuntimeError(f"Échec de connexion Telegram ({type(exc).__name__}).") from None
+            with opener(request, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as exc:
+            # Keep diagnostics useful without exposing the bot token or request URL.
+            try:
+                detail = json.loads(exc.read().decode("utf-8")).get("description", "")
+            except (ValueError, UnicodeDecodeError):
+                detail = ""
+            detail = str(detail)[:300]
+            suffix = f" — {detail}" if detail else ""
+            raise RuntimeError(f"Échec Telegram HTTP {exc.code}{suffix}.") from None
+        except URLError as exc:
+            reason = exc.reason
+            retryable = isinstance(reason, (socket.gaierror, ConnectionRefusedError))
+            if retryable and attempt < 2:
+                delay = (2, 5)[attempt]
+                print(
+                    f"Telegram indisponible avant connexion "
+                    f"({type(reason).__name__}); nouvelle tentative "
+                    f"{attempt + 2}/3 dans {delay}s."
+                )
+                time.sleep(delay)
+                continue
+            raise RuntimeError(
+                f"Échec de connexion Telegram ({type(exc).__name__}; "
+                f"cause={type(reason).__name__})."
+            ) from None
+        except TimeoutError as exc:
+            raise RuntimeError(
+                f"Échec de connexion Telegram ({type(exc).__name__}); "
+                "envoi non répété pour éviter un doublon potentiel."
+            ) from None
     if not result.get("ok"):
         raise RuntimeError("Telegram a refusé le message.")
     return True
