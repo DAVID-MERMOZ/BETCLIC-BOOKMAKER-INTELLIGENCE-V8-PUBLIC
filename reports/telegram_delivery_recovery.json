@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "recovered_at_utc": "2026-12-03T16:20:00Z",
+  "source": "todays_sample_predictions.csv",
+  "origin_workflow_run": 419,
+  "origin_run_url": "https://github.com/DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8-PUBLIC/actions/runs/47123530586",
+  "original_pending_signature": "237e0f42c344350f84d1a0632077180d6851bd2108bc397ca4bcc5fb552fb0b9",
+  "original_parts_total": 2,
+  "confirmed_sent_parts": [
+    0
+  ],
+  "ambiguous_parts": [
+    1
+  ],
+  "failure_evidence": "The run log records 'Échec de connexion Telegram (URLError)'. The failed part may or may not have reached Telegram; it is deliberately not replayed.",
+  "recovery_policy": "At-most-once recovery: preserve the six old row signatures as the source baseline, archive this unresolved batch, clear only its blocking pending marker, and allow only genuinely changed current predictions to be sent as revisions.",
+  "replay_performed": false,
+  "state_commit": "a3e7bce2abaf612ac290e4fbee24e9cd280663ae",
+  "matches": [
+    {
+      "match_id": "1282239446925312",
+      "match_name": "Al-Shabab - Al Ettifaq",
+      "key_hash": "8b722c330d19ba602d2300fa75efd25e34f5d30a1891255bffa48abdd91f45b7",
+      "signature": "ed1b4684bdcbc6a220846bd5ab3e6a4638973e3ed1b1a3be40ebba92b6ec4885"
+    },
+    {
+      "match_id": "1282239810768899",
+      "match_name": "Al-Taawoun - Abha",
+      "key_hash": "19f454374859dd2b104e62a3cf527c0478ac9da6496ca7e20c12d05ca1d4a897",
+      "signature": "77a3d0fed71b7e9e72566c1b9d51069deed69906585a13ab69727bed425f9c20"
+    },
+    {
+      "match_id": "1287130254958592",
+      "match_name": "Tottenham - Fulham",
+      "key_hash": "dd3104014b669f3038a2a3f48aa0cb9ad4258aba36df041ba40ecaf1a1f02923",
+      "signature": "2d36a186a2fe3ff7890098a7b47278984b34e58fb962f24a801782e28652cdff"
+    },
+    {
+      "match_id": "1290742232272896",
+      "match_name": "Lyngby BK - FC Nordsjaelland",
+      "key_hash": "6cd43827ea6473134bfc83cb4601f7de8347fd7d8a976abc7d8d417706f084e6",
+      "signature": "4013b28fb889286463365501ed9d32ab8653adf7984c2681d0e8c56fee9f08246"
+    },
+    {
+      "match_id": "1294235418513408",
+      "match_name": "Ferencvárosi TC - Budapest Honved",
+      "key_hash": "aaaf401141520a63eb1de2f326ded3ec6a035dfda365e1161915d8eb0da77b4b",
+      "signature": "98b84e45c596ccc5deccd0c8b4334ac5f7dfdb0fcd3aeeda40212b8e7bca7d4b"
+    },
+    {
+      "match_id": "1296749085863936",
+      "match_name": "Emmen - Utrecht",
+      "key_hash": "f73fd91bbbefe79c50b1360f489f5183a5698bb89f2e8f3c45a9305845b4f6ea",
+      "signature": "f0b5fd046ddbeed24e103e7d396bb3bd7d6c01cb61eaa2e9e2f183b00376b30b"
+    }
+  ]
+}
