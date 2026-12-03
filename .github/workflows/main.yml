@@ -67,6 +67,9 @@ jobs:
       - name: Tester specifiquement le calibrateur feedback durable
         run: python -m unittest discover -s tests -p "test_prediction_feedback_learning.py" -v
 
+      - name: Tester le module apprentissage divergence modele marche
+        run: python -m unittest discover -s tests -p "test_market_divergence_learning.py" -v
+
       - name: Initialiser le schema SQLite (sans effacer les donnees)
         run: python database.py
 
@@ -371,6 +374,9 @@ jobs:
             rm -f artifacts/feedback_calibrator.joblib
             echo "Aucun calibrateur valide sur holdout et rolling : aucune promotion."
           fi
+
+      - name: Entrainement controle de la divergence modele / marche Betclic
+        run: python market_divergence_learning.py
 
       - name: Persister le calibrateur divergence modele/marche valide
         env:
