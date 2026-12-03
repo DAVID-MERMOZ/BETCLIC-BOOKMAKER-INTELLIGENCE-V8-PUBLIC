@@ -1,0 +1,138 @@
+"""Recover archived calibration provenance into the private prediction ledger.
+
+Only additive metadata updates are made. Forecast probabilities, scores, and
+match links are never changed. A legacy probability is eligible for feedback
+only when its archived artifact proves calibration was disabled (or predates
+the feedback field entirely).
+"""
+import csv
+import os
+import sqlite3
+import subprocess
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from backfill_prediction_history import (
+    DB_PATH, PUBLIC_REPO, admissible_row, artifact_names, effective_generated_at,
+    list_runs,
+)
+
+
+def ensure_schema(db_path=DB_PATH):
+    with sqlite3.connect(db_path) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(prediction_history)")}
+        if "feedback_status" not in cols:
+            conn.execute("ALTER TABLE prediction_history ADD COLUMN feedback_status TEXT")
+        if "feedback_calibrator_created_at_utc" not in cols:
+            conn.execute("ALTER TABLE prediction_history ADD COLUMN feedback_calibrator_created_at_utc TEXT")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS prediction_feedback_metadata_artifacts (
+                artifact_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                processed_at_utc TEXT NOT NULL,
+                updated_rows INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.commit()
+
+
+def processed_ids(db_path=DB_PATH):
+    with sqlite3.connect(db_path) as conn:
+        return {str(r[0]) for r in conn.execute(
+            "SELECT artifact_id FROM prediction_feedback_metadata_artifacts"
+        )}
+
+
+def process_artifact(run_id, artifact_id, artifact_name, artifact_created_at, root, db_path=DB_PATH):
+    target = root / f"meta-{run_id}-{artifact_id}"
+    target.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env.setdefault("GH_TOKEN", env.get("PRIVATE_REPO_TOKEN", ""))
+    subprocess.run(
+        ["gh", "run", "download", str(run_id), "--repo", PUBLIC_REPO,
+         "--name", artifact_name, "--dir", str(target)],
+        check=True, text=True, capture_output=True, env=env,
+    )
+    updated = 0
+    csv_files = list(target.rglob("team_form_predictions.csv"))
+    with sqlite3.connect(db_path) as conn:
+        for path in csv_files:
+            with path.open(newline="", encoding="utf-8-sig") as stream:
+                reader = csv.DictReader(stream)
+                fields = set(reader.fieldnames or [])
+                has_feedback_field = "feedback_status" in fields
+                has_created_field = "feedback_calibrator_created_at_utc" in fields
+                for row in reader:
+                    generated = effective_generated_at(row, artifact_created_at)
+                    if not admissible_row(row, generated):
+                        continue
+                    if not row.get("match_id"):
+                        continue
+                    if not has_feedback_field:
+                        status = "LEGACY_NO_FEEDBACK_FIELD"
+                    else:
+                        status = (row.get("feedback_status") or "").strip() or "UNKNOWN_FEEDBACK_STATUS"
+                    created = (row.get("feedback_calibrator_created_at_utc") or "").strip() if has_created_field else ""
+                    cur = conn.execute("""
+                        UPDATE prediction_history
+                        SET feedback_status=?, feedback_calibrator_created_at_utc=?
+                        WHERE workflow_run_id=? AND match_id=?
+                          AND feedback_status IS NULL
+                    """, (status, created or None, str(run_id), str(row["match_id"])))
+                    updated += cur.rowcount
+        conn.execute("""
+            INSERT OR IGNORE INTO prediction_feedback_metadata_artifacts
+            (artifact_id, run_id, processed_at_utc, updated_rows)
+            VALUES (?, ?, ?, ?)
+        """, (str(artifact_id), str(run_id), datetime.now(timezone.utc).isoformat(), updated))
+        conn.commit()
+    return updated
+
+
+def main():
+    ensure_schema()
+    seen = processed_ids()
+    scanned = artifacts = updated = skipped = 0
+    with tempfile.TemporaryDirectory(prefix="betclic-feedback-metadata-") as tmp:
+        root = Path(tmp)
+        for run_id, _ in list_runs():
+            scanned += 1
+            for artifact_id, name, created_at in artifact_names(run_id):
+                if not name.startswith("betclic-model-and-reports-"):
+                    continue
+                if artifact_id in seen:
+                    skipped += 1
+                    continue
+                try:
+                    count = process_artifact(run_id, artifact_id, name, created_at, root)
+                except subprocess.CalledProcessError as exc:
+                    print("FEEDBACK_METADATA_ARTIFACT_ERROR", {
+                        "run_id": str(run_id), "artifact_id": str(artifact_id),
+                        "returncode": exc.returncode,
+                    }, flush=True)
+                    continue
+                artifacts += 1
+                updated += count
+                seen.add(artifact_id)
+    with sqlite3.connect(DB_PATH) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
+        rows = conn.execute("""
+            SELECT feedback_status, COUNT(*)
+            FROM prediction_history
+            GROUP BY feedback_status
+        """).fetchall()
+        integrity = conn.execute("PRAGMA quick_check").fetchone()[0]
+    print("FEEDBACK_METADATA_BACKFILL", {
+        "successful_runs_scanned": scanned, "artifacts_processed": artifacts,
+        "artifacts_skipped_checkpoint": skipped, "rows_updated": updated,
+        "prediction_snapshots": total, "status_counts": dict(rows),
+        "sqlite_integrity": integrity,
+        "write_scope": "METADATA_ONLY_NO_PROBABILITY_SCORE_OR_LINK_CHANGES",
+    }, flush=True)
+    if integrity != "ok":
+        raise RuntimeError("SQLite quick_check failed after metadata-only update")
+
+
+if __name__ == "__main__":
+    main()
