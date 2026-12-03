@@ -49,8 +49,13 @@ def evaluate_fixed_logistic_walk_forward(rows, initial_train_n=50, batch_size=5)
     if len(rows) <= initial_train_n:
         return {"status": "INSUFFICIENT_ROWS", "n": len(rows),
                 "initial_train_n": initial_train_n, "test_n": 0}
-    train = list(rows[:initial_train_n])
-    cursor = initial_train_n
+    cursor = min(initial_train_n, len(rows))
+    # Never split fixtures sharing an identical kickoff at the initial boundary.
+    if cursor and cursor < len(rows):
+        boundary_kickoff = rows[cursor - 1]["kickoff"]
+        while cursor < len(rows) and rows[cursor]["kickoff"] == boundary_kickoff:
+            cursor += 1
+    train = list(rows[:cursor])
     evaluated = []
     fold_reports = []
     while cursor < len(rows):
