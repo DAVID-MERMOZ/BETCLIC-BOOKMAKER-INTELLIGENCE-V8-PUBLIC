@@ -154,7 +154,11 @@ def load_completed_market_forecasts(db_path=DB_PATH):
             grouped[key] = item
     for key in conflicts:
         grouped.pop(key, None)
-    return sorted(grouped.values(), key=lambda r: (r["kickoff"], r["match_id"]))
+    archived = sorted(grouped.values(), key=lambda r: (r["kickoff"], r["match_id"]))
+    oof = load_walk_forward_market_forecasts()
+    archived_keys = {hashlib.sha256(str(r["match_id"]).encode("utf-8")).hexdigest()[:24] for r in archived}
+    merged = archived + [r for r in oof if str(r["match_id"]) not in archived_keys]
+    return sorted(merged, key=lambda r: (r["kickoff"], r["match_id"]))
 
 
 def load_walk_forward_market_forecasts(csv_path=Path("reports/team_form_oof_predictions.csv")):
