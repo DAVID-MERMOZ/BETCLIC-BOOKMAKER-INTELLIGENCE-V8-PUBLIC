@@ -165,11 +165,17 @@ def load_completed_forecasts(db_path=DB_PATH):
             return []
         columns = {r[1] for r in conn.execute("PRAGMA table_info(prediction_history)")}
         raw_columns = {"model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away"}
+        has_raw = raw_columns.issubset(columns)
+        has_feedback_status = "feedback_status" in columns
+        has_feedback_created = "feedback_calibrator_created_at_utc" in columns
+        has_model_status = "model_status" in columns
         total_rows = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
         confirmed_rows = conn.execute(
             "SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL"
         ).fetchone()[0]
-        if raw_columns.issubset(columns):
+        total_raw = confirmed_with_raw = 0
+        pending_raw_rows = []
+        if has_raw:
             total_raw = conn.execute("""
                 SELECT COUNT(*) FROM prediction_history
                 WHERE model_raw_prob_home IS NOT NULL
@@ -184,8 +190,6 @@ def load_completed_forecasts(db_path=DB_PATH):
                   AND model_raw_prob_draw IS NOT NULL
                   AND model_raw_prob_away IS NOT NULL
             """)]
-            pending_raw = len(pending_raw_rows)
-            pending_timing = audit_raw_probability_timing(pending_raw_rows)
             confirmed_with_raw = conn.execute("""
                 SELECT COUNT(*) FROM prediction_history
                 WHERE actual_outcome IS NOT NULL
@@ -193,43 +197,61 @@ def load_completed_forecasts(db_path=DB_PATH):
                   AND model_raw_prob_draw IS NOT NULL
                   AND model_raw_prob_away IS NOT NULL
             """).fetchone()[0]
-            rows = [dict(r) for r in conn.execute("""
-                SELECT match_id, generated_at_utc, kickoff_utc,
-                       model_raw_prob_home AS prob_home,
-                       model_raw_prob_draw AS prob_draw,
-                       model_raw_prob_away AS prob_away, actual_outcome,
-                       actual_home_score, actual_away_score
-                FROM prediction_history
-                WHERE actual_outcome IS NOT NULL
-                  AND model_raw_prob_home IS NOT NULL
-                  AND model_raw_prob_draw IS NOT NULL
-                  AND model_raw_prob_away IS NOT NULL
-            """)]
-        else:
-            # Sans probabilites brutes, l'entree n'est pas comparable au calibrateur.
-            print("FEEDBACK_HISTORY_AUDIT :", {
-                "status": "RAW_PROBABILITY_COLUMNS_MISSING",
-                "total_snapshots": total_rows,
-                "confirmed_snapshots": confirmed_rows,
-                "total_raw_probability_snapshots": 0,
-                "pending_raw_probability_snapshots": 0,
-                "confirmed_with_raw_probabilities": 0,
-                "eligible_forecasts": 0,
-            }, flush=True)
-            return []
+        pending_raw = len(pending_raw_rows)
+        pending_timing = audit_raw_probability_timing(pending_raw_rows)
+        raw_select = (
+            "model_raw_prob_home, model_raw_prob_draw, model_raw_prob_away"
+            if has_raw else "NULL AS model_raw_prob_home, NULL AS model_raw_prob_draw, NULL AS model_raw_prob_away"
+        )
+        feedback_select = (
+            "feedback_status" if has_feedback_status else "'UNKNOWN_FEEDBACK_STATUS' AS feedback_status"
+        )
+        created_select = (
+            "feedback_calibrator_created_at_utc" if has_feedback_created
+            else "'' AS feedback_calibrator_created_at_utc"
+        )
+        model_select = "model_status" if has_model_status else "'' AS model_status"
+        rows = [dict(r) for r in conn.execute(f"""
+            SELECT match_id, generated_at_utc, kickoff_utc,
+                   prob_home, prob_draw, prob_away,
+                   {raw_select}, {feedback_select}, {created_select}, {model_select},
+                   actual_outcome, actual_home_score, actual_away_score
+            FROM prediction_history
+            WHERE actual_outcome IS NOT NULL
+        """)]
 
     grouped = defaultdict(list)
+    legacy_raw_eligible = 0
     for row in rows:
         if row.get("actual_outcome") not in CLASSES:
             continue
         kickoff = parse_time(row.get("kickoff_utc"))
         generated = parse_time(row.get("generated_at_utc"))
-        probs = valid_probs(row)
-        if not kickoff or not generated or generated >= kickoff or probs is None:
+        raw_probs = valid_probs({
+            "prob_home": row.get("model_raw_prob_home"),
+            "prob_draw": row.get("model_raw_prob_draw"),
+            "prob_away": row.get("model_raw_prob_away"),
+        })
+        legacy_status = str(row.get("feedback_status") or "")
+        calibrator_created = str(row.get("feedback_calibrator_created_at_utc") or "").strip()
+        legacy_model_status = str(row.get("model_status") or "")
+        legacy_is_proven_raw = (
+            not calibrator_created
+            and legacy_model_status == "EXPERIMENTAL_NOT_VALIDATED"
+            and (
+                legacy_status == "LEGACY_NO_FEEDBACK_FIELD"
+                or legacy_status.startswith("FEEDBACK_DISABLED_")
+            )
+        )
+        if raw_probs is None and legacy_is_proven_raw:
+            raw_probs = valid_probs(row)
+            if raw_probs is not None:
+                legacy_raw_eligible += 1
+        if not kickoff or not generated or generated >= kickoff or raw_probs is None:
             continue
         row["_kickoff"] = kickoff
         row["_generated"] = generated
-        row["probs"] = probs
+        row["probs"] = raw_probs
         grouped[str(row["match_id"])].append(row)
 
     selected = []
@@ -268,7 +290,9 @@ def load_completed_forecasts(db_path=DB_PATH):
         "pending_raw_unique_pre_kickoff_matches": pending_timing["pre_kickoff_unique_matches"],
         "pending_raw_post_kickoff_snapshots": pending_timing["post_kickoff_snapshots"],
         "pending_raw_invalid_timestamp_snapshots": pending_timing["invalid_timestamp_snapshots"],
-        "confirmed_with_raw_probabilities": confirmed_with_raw,
+        "confirmed_with_raw_probability_snapshots": confirmed_with_raw,
+        "legacy_raw_eligible_snapshots": legacy_raw_eligible,
+        "legacy_raw_policy": "ONLY_EXPLICIT_FEEDBACK_DISABLED_OR_PRE_FEEDBACK_ARTIFACTS_WITHOUT_CALIBRATOR_TIMESTAMP",
         "pre_kickoff_raw_snapshots": pre_kickoff_rows,
         "unique_eligible_forecasts": len(selected),
         "excluded_invalid_or_conflicting": max(0, confirmed_with_raw - pre_kickoff_rows),
