@@ -413,6 +413,7 @@ jobs:
             reports/hybrid_market_form_experiment.json
             reports/model_release_decision.json
             reports/team_form_predictions.csv
+            reports/team_form_oof_predictions.csv
             artifacts/team_form_model.joblib
           if-no-files-found: warn
           retention-days: 30
