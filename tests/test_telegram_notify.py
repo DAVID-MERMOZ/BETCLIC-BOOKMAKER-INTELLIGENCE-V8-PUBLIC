@@ -547,6 +547,39 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(result["status"], "DELIVERY_UNCERTAIN_SKIPPED")
         self.assertEqual([call.args[0] for call in retry_sender.call_args_list], ["part-3"])
 
+    def test_pagination_change_quarantines_pending_without_replaying(self):
+        from telegram_dedup import process_predictions
+
+        attempts = []
+
+        def fail_second(message, token, chat_id):
+            attempts.append(message)
+            if message == "part-2":
+                raise RuntimeError("ambiguous failure")
+
+        with self.assertRaises(RuntimeError):
+            process_predictions(
+                self.rows, "token", "chat", "https://example.test/run",
+                "todays_sample_predictions.csv",
+                lambda rows, url, revision=False: ["part-1", "part-2"],
+                fail_second, state_path=self.state_path, commit_to_git=False,
+            )
+
+        sender = Mock()
+        result = process_predictions(
+            self.rows, "token", "chat", "https://example.test/run",
+            "todays_sample_predictions.csv",
+            lambda rows, url, revision=False: ["part-1", "part-2", "part-3"],
+            sender, state_path=self.state_path, commit_to_git=False,
+        )
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(result["status"], "PENDING_QUARANTINED_PAGINATION_CHANGED")
+        self.assertEqual(sender.call_count, 0)
+        self.assertFalse(state["pending"])
+        self.assertEqual(len(state["quarantined"]), 1)
+        self.assertEqual(attempts, ["part-1", "part-2"])
+
+
     def test_new_signature_quarantines_incomplete_notification_and_sends_revision(self):
         from telegram_dedup import process_predictions
 
