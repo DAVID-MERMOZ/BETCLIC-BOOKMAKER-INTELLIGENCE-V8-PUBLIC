@@ -547,6 +547,38 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(result["status"], "DELIVERY_UNCERTAIN_SKIPPED")
         self.assertEqual([call.args[0] for call in retry_sender.call_args_list], ["part-3"])
 
+    def test_old_v3_pending_without_delivery_markers_is_never_replayed(self):
+        from telegram_dedup import process_predictions
+
+        def fail_second(message, token, chat_id):
+            if message == "part-2":
+                raise RuntimeError("ambiguous failure")
+
+        with self.assertRaises(RuntimeError):
+            process_predictions(
+                self.rows, "token", "chat", "https://example.test/run",
+                "todays_sample_predictions.csv",
+                lambda rows, url, revision=False: ["part-1", "part-2"],
+                fail_second, state_path=self.state_path, commit_to_git=False,
+            )
+
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        pending = state["pending"]["todays_sample_predictions.csv"]
+        pending.pop("uncertain_parts")
+        pending.pop("attempting_parts")
+        self.state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        sender = Mock()
+        result = process_predictions(
+            self.rows, "token", "chat", "https://example.test/run",
+            "todays_sample_predictions.csv",
+            lambda rows, url, revision=False: ["part-1", "part-2"],
+            sender, state_path=self.state_path, commit_to_git=False,
+        )
+        self.assertEqual(result["status"], "DELIVERY_UNCERTAIN_SKIPPED")
+        self.assertEqual(sender.call_count, 0)
+
+
     def test_pagination_change_quarantines_pending_without_replaying(self):
         from telegram_dedup import process_predictions
 
