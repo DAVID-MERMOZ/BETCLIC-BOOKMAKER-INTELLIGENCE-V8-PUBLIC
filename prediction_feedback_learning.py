@@ -6,6 +6,7 @@ Calibration still requires the minimum sample and chronological holdout gains.
 The private SQLite database is opened read-only.
 """
 import csv
+import hashlib
 import math
 import os
 import sqlite3
@@ -500,21 +501,63 @@ def load_validated_calibrator(path=CALIBRATOR_PATH):
         return None
 
 
+def combine_archived_and_oof_forecasts(archived_rows, oof_rows):
+    """Merge same-model forecast sources while deduplicating canonical Betclic IDs.
+
+    OOF match IDs are SHA-256 fingerprints of the canonical Betclic match_id.
+    Archived rows retain that ID, so overlapping fixtures can be removed
+    without fuzzy team/date matching. On a same-ID label/date conflict, both
+    records are excluded rather than guessing which one is correct.
+    """
+    archive_by_hash = {}
+    for row in archived_rows:
+        key = hashlib.sha256(str(row["match_id"]).encode("utf-8")).hexdigest()[:24]
+        archive_by_hash[key] = row
+    oof_by_hash = {str(row["match_id"]): row for row in oof_rows}
+    overlap = set(archive_by_hash) & set(oof_by_hash)
+    conflicts = set()
+    for key in overlap:
+        archived = archive_by_hash[key]
+        oof = oof_by_hash[key]
+        if (archived["kickoff"].date() != oof["kickoff"].date()
+                or archived["outcome"] != oof["outcome"]):
+            conflicts.add(key)
+    combined = [
+        row for key, row in archive_by_hash.items() if key not in conflicts
+    ]
+    combined.extend(
+        row for key, row in oof_by_hash.items()
+        if key not in overlap and key not in conflicts
+    )
+    combined.sort(key=lambda row: (row["kickoff"], str(row["match_id"])))
+    return combined, {
+        "archive_n": len(archived_rows),
+        "oof_n": len(oof_rows),
+        "overlap_deduplicated_n": len(overlap - conflicts),
+        "conflicting_same_id_excluded_n": len(conflicts),
+        "combined_unique_n": len(combined),
+    }
+
+
 def load_and_fit(db_path=DB_PATH, status_path=STATUS_PATH):
     archived_rows = load_completed_forecasts(db_path)
     oof_rows = load_walk_forward_oof_forecasts()
-    if len(archived_rows) >= MIN_HISTORY:
-        rows, source = archived_rows, "ARCHIVED_RAW_PREMATCH_FEEDBACK"
+    rows, merge_audit = combine_archived_and_oof_forecasts(archived_rows, oof_rows)
+    if archived_rows and oof_rows:
+        source = "ARCHIVED_RAW_PREMATCH_PLUS_WALK_FORWARD_OOF_DEDUPLICATED"
+    elif len(archived_rows) >= MIN_HISTORY:
+        source = "ARCHIVED_RAW_PREMATCH_FEEDBACK"
     elif len(oof_rows) >= MIN_HISTORY:
-        rows, source = oof_rows, "TEAM_FORM_EXPANDING_WINDOW_OOF"
+        source = "TEAM_FORM_EXPANDING_WINDOW_OOF"
     elif len(oof_rows) > len(archived_rows):
-        rows, source = oof_rows, "TEAM_FORM_EXPANDING_WINDOW_OOF_INSUFFICIENT"
+        source = "TEAM_FORM_EXPANDING_WINDOW_OOF_INSUFFICIENT"
     else:
-        rows, source = archived_rows, "ARCHIVED_RAW_PREMATCH_INSUFFICIENT"
+        source = "ARCHIVED_RAW_PREMATCH_INSUFFICIENT"
     fitted = fit_feedback_calibrator(rows)
     fitted["status"]["dataset_source"] = source
     fitted["status"]["archived_raw_history_n"] = len(archived_rows)
     fitted["status"]["walk_forward_oof_n"] = len(oof_rows)
+    fitted["status"].update(merge_audit)
     persisted = save_validated_calibrator(fitted)
     fitted["status"]["durable_calibrator_saved"] = persisted
     write_status(fitted["status"], status_path)
