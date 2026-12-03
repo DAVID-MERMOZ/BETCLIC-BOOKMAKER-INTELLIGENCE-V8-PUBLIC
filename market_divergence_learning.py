@@ -101,7 +101,7 @@ def load_completed_market_forecasts(db_path=DB_PATH):
         required = {"match_id", "generated_at_utc", "kickoff_utc", "market_snapshot_utc",
                     "market_prob_home", "market_prob_draw", "market_prob_away",
                     "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
-                    "actual_outcome", "actual_home_score", "actual_away_score"}
+                    "actual_outcome", "actual_home_score", "actual_away_score", "market_status"}
         if not required.issubset(cols):
             return []
         rows = [dict(r) for r in conn.execute("""
