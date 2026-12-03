@@ -153,6 +153,7 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
         fitted = fit_feedback_calibrator(make_rows(85))
         self.assertEqual(fitted["status"]["history_n"], 85)
         self.assertEqual(fitted["status"]["audit_sample_n"], 80)
+        self.assertEqual(fitted["status"]["audit_first_kickoff_utc"], "2024-01-06T00:00:00+00:00")
         self.assertEqual(fitted["status"]["next_audit_at"], 90)
         self.assertIsNotNone(fitted["model"])
         self.assertEqual(fitted["status"]["rolling_validation_status"], "PASSED_BOTH_METRICS")
