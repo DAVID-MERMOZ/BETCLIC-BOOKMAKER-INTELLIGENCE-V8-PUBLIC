@@ -82,6 +82,32 @@ class PredictionFeedbackLearningTests(unittest.TestCase):
         fitted = fit_feedback_calibrator(make_rows(30))
         self.assertEqual(apply_calibrator(raw, fitted), raw)
 
+    def test_chronological_split_moves_boundary_for_simultaneous_kickoff_groups(self):
+        from prediction_feedback_learning import _chronological_split
+
+        start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        rows = make_rows(80)
+        # 75 distinct kickoff groups; five extra rows are simultaneous early
+        # fixtures. A naive 75/25 group split leaves only 19 holdout rows.
+        kickoffs = [start + timedelta(days=i) for i in range(75)]
+        expanded = []
+        for i, kickoff in enumerate(kickoffs):
+            matching = [row for row in rows if row["match_id"] == str(i)]
+            for row in matching:
+                item = dict(row)
+                item["kickoff"] = kickoff
+                expanded.append(item)
+            if i < 5:
+                duplicate = dict(matching[0])
+                duplicate["match_id"] = f"simultaneous-{i}"
+                duplicate["kickoff"] = kickoff
+                expanded.append(duplicate)
+        train, holdout = _chronological_split(expanded)
+        self.assertGreaterEqual(len(train), 50)
+        self.assertGreaterEqual(len(holdout), 20)
+        self.assertLess(max(row["kickoff"] for row in train),
+                        min(row["kickoff"] for row in holdout))
+
     def test_feedback_reuses_last_milestone_between_ten_match_audits(self):
         fitted = fit_feedback_calibrator(make_rows(85))
         self.assertEqual(fitted["status"]["history_n"], 85)
