@@ -192,6 +192,26 @@ class TeamFormTests(unittest.TestCase):
         self.assertEqual(result["walk_forward_groups"][0]["match_ids"],
                          ["private-id-1", "private-id-2"])
 
+    def test_calibration_oof_predictions_use_only_prior_fixtures(self):
+        from team_form_model_experiment import build_calibration_oof_predictions
+        rows = []
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for i in range(100):
+            outcome = CLASSES[i % 3]
+            value = float(i % 7)
+            rows.append({
+                "match_id": f"match-{i}", "kickoff": start + timedelta(days=i),
+                "outcome": outcome, "features": [value, value + 1, value - 1,
+                    value / 2, value + .2, value - .2, value / 3, value * 2],
+            })
+        predictions = build_calibration_oof_predictions(rows, initial_train_n=80)
+        self.assertEqual(len(predictions), 20)
+        self.assertTrue(all(row["base_train_n"] >= 80 for row in predictions))
+        self.assertEqual(predictions[0]["kickoff_utc"], (start + timedelta(days=80)).isoformat())
+        self.assertTrue(all(row["source"] == "TEAM_FORM_EXPANDING_WINDOW_OOF"
+                            for row in predictions))
+        self.assertTrue(all(len(row["match_key_hash"]) == 24 for row in predictions))
+
     def test_walk_forward_uses_only_prior_samples(self):
         rows = []
         for i in range(15):
