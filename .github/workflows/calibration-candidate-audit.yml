@@ -1,0 +1,66 @@
+name: BETCLIC - Calibration candidate audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "calibration_candidate_audit.py"
+      - "prediction_feedback_learning.py"
+      - ".github/workflows/calibration-candidate-audit.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: betclic-calibration-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install calibration dependencies
+        run: python -m pip install --upgrade pip scikit-learn
+
+      - name: Download latest successful prediction-model reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          downloaded=0
+          while read -r run_id; do
+            [ -n "$run_id" ] || continue
+            artifact="betclic-model-and-reports-$run_id"
+            echo "Trying source run $run_id"
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+              --name "$artifact" --dir .; then
+              downloaded=1
+              echo "SOURCE_RUN_ID=$run_id" >> "$GITHUB_ENV"
+              break
+            fi
+          done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow main.yml \
+            --status success --limit 20 --json databaseId -q '.[].databaseId')
+          test "$downloaded" -eq 1
+          test -s reports/team_form_oof_predictions.csv
+
+      - name: Run strict chronological calibration candidate audit
+        run: python calibration_candidate_audit.py
+
+      - name: Publish audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: betclic-calibration-audit-${{ github.run_id }}
+          path: reports/calibration_candidates.json
+          if-no-files-found: error
+          retention-days: 30
