@@ -315,9 +315,6 @@ jobs:
             --repo ${{ github.repository }} --clobber
           rm -f /tmp/betclic_prediction_learning.db.gz
 
-      - name: Generer le tableau quotidien unique pour Telegram
-        run: python daily_fixture_sample.py
-
       - name: Detecter les changements de cotes sans modifier la base
         run: python lightweight_change_collector.py
 
@@ -389,6 +386,13 @@ jobs:
           else
             echo "Aucune nouvelle promotion divergence : calibrateur précédent conservé s'il existe."
           fi
+
+
+      # Les prédictions quotidiennes sont produites après l'apprentissage et la
+      # persistance des calibrateurs validés de cette exécution. Elles utilisent
+      # ainsi le calibrateur le plus récent disponible et les cotes déjà collectées.
+      - name: Generer le tableau quotidien unique pour Telegram
+        run: python daily_fixture_sample.py
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
         run: python confirmed_prediction_overlap_audit.py
