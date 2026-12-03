@@ -4,6 +4,8 @@ Le calibrateur apprend conjointement a partir des probabilites brutes du modele
 et des probabilites Betclic sans marge. Il n'est promu qu'apres holdout
 chronologique ET validation walk-forward, en battant le modele brut et le marche.
 """
+import csv
+import hashlib
 import math
 import os
 import sqlite3
@@ -151,6 +153,76 @@ def load_completed_market_forecasts(db_path=DB_PATH):
         grouped.pop(key, None)
     return sorted(grouped.values(), key=lambda r: (r["kickoff"], r["match_id"]))
 
+
+def load_walk_forward_market_forecasts(csv_path=Path("reports/team_form_oof_predictions.csv")):
+    """OOF pre-match forecasts paired with the last complete Betclic snapshot before kickoff.
+
+    The market snapshot timestamp is the effective forecast timestamp: the OOF
+    model used only earlier results and the market quote existed at that time.
+    """
+    path = Path(csv_path)
+    if not path.is_file():
+        return []
+    grouped = {}
+    conflicts = set()
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            if row.get("source") != "TEAM_FORM_EXPANDING_WINDOW_OOF":
+                continue
+            try:
+                if int(row.get("base_train_n") or 0) < 80:
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                continue
+            key = (row.get("match_key_hash") or "").strip()
+            kickoff = parse_time(row.get("kickoff_utc"))
+            market_at = parse_time(row.get("market_snapshot_utc"))
+            if not key or not kickoff or not market_at or market_at >= kickoff:
+                continue
+            model = valid_probs({"HOME": row.get("prob_home"),
+                                 "DRAW": row.get("prob_draw"),
+                                 "AWAY": row.get("prob_away")})
+            market = valid_probs({"HOME": row.get("market_prob_home"),
+                                  "DRAW": row.get("market_prob_draw"),
+                                  "AWAY": row.get("market_prob_away")})
+            if model is None or market is None or row.get("outcome") not in CLASSES:
+                continue
+            item = {"match_id": key, "kickoff": kickoff, "generated": market_at,
+                    "outcome": row["outcome"], "model_probs": model,
+                    "market_probs": market}
+            if key in grouped and (grouped[key]["outcome"] != item["outcome"]
+                    or grouped[key]["kickoff"].date() != item["kickoff"].date()
+                    or grouped[key]["model_probs"] != item["model_probs"]
+                    or grouped[key]["market_probs"] != item["market_probs"]):
+                conflicts.add(key)
+            else:
+                grouped[key] = item
+    for key in conflicts:
+        grouped.pop(key, None)
+    return sorted(grouped.values(), key=lambda r: (r["kickoff"], r["match_id"]))
+
+
+def combine_archived_and_oof_market_forecasts(archived, oof):
+    """Deduplicate OOF hashes against canonical Betclic IDs; exclude conflicts."""
+    archive_hash = {
+        hashlib.sha256(str(row["match_id"]).encode("utf-8")).hexdigest()[:24]: row
+        for row in archived
+    }
+    oof_by_hash = {str(row["match_id"]): row for row in oof}
+    overlap = set(archive_hash) & set(oof_by_hash)
+    conflicts = set()
+    for key in overlap:
+        a, b = archive_hash[key], oof_by_hash[key]
+        if a["kickoff"].date() != b["kickoff"].date() or a["outcome"] != b["outcome"]:
+            conflicts.add(key)
+    combined = [row for key, row in archive_hash.items() if key not in conflicts]
+    combined.extend(row for key, row in oof_by_hash.items()
+                    if key not in overlap and key not in conflicts)
+    combined.sort(key=lambda r: (r["kickoff"], r["match_id"]))
+    return combined, {"archived_market_n": len(archived), "oof_market_n": len(oof),
+                      "overlap_deduplicated_n": len(overlap - conflicts),
+                      "conflicting_same_id_excluded_n": len(conflicts),
+                      "combined_unique_n": len(combined)}
 
 def _split(rows):
     ordered = sorted(rows, key=lambda r: (r["kickoff"], r["match_id"]))
@@ -315,10 +387,14 @@ def apply_market_calibrator(model_probs, market_probs, fitted):
 
 
 def load_and_fit_market_divergence(db_path=DB_PATH, status_path=STATUS_PATH):
-    rows = load_completed_market_forecasts(db_path)
+    archived = load_completed_market_forecasts(db_path)
+    oof = load_walk_forward_market_forecasts()
+    rows, merge_audit = combine_archived_and_oof_market_forecasts(archived, oof)
     fitted = fit_market_divergence_calibrator(rows)
     fitted["status"]["durable_calibrator_saved"] = save_validated_market_calibrator(fitted)
-    fitted["status"]["dataset_policy"] = "UNIQUE_CONFIRMED_PREMATCH_WITH_MARKET_SNAPSHOT_AT_OR_BEFORE_MODEL_GENERATION"
+    fitted["status"].update(merge_audit)
+    fitted["status"]["dataset_source"] = "PRIVATE_CONFIRMED_ARCHIVE_PLUS_TIMESTAMPED_WALK_FORWARD_OOF"
+    fitted["status"]["dataset_policy"] = "UNIQUE_PREMATCH_MODEL_AND_MARKET_SNAPSHOTS; OOF MARKET TIME STRICTLY BEFORE KICKOFF"
     path = Path(status_path); path.parent.mkdir(parents=True, exist_ok=True)
     import json
     path.write_text(json.dumps(fitted["status"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
