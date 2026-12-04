@@ -17,9 +17,11 @@ CLASSES = ("HOME", "DRAW", "AWAY")
 MAX_MARKET_AGE_MINUTES = 120
 ECE_BINS = 10
 FIELDS = [
-    "evaluation_scope", "model_status", "n_matches", "brier_score",
-    "log_loss", "accuracy", "ece_top_label", "market_matched_n",
-    "earliest_kickoff_utc", "latest_kickoff_utc",
+    "evaluation_scope", "model_status", "feedback_status",
+    "feedback_calibrator_created_at_utc", "market_divergence_status",
+    "market_divergence_calibrator_created_at_utc", "n_matches",
+    "brier_score", "log_loss", "accuracy", "ece_top_label",
+    "market_matched_n", "earliest_kickoff_utc", "latest_kickoff_utc",
     "outcomes_home", "outcomes_draw", "outcomes_away",
     "excluded_conflicting_outcomes", "pending_snapshots",
     "interpretation",
@@ -181,9 +183,14 @@ def _report_row(scope, status, rows, metric_prefix="prob",
     dates = [r["_kickoff_parsed"] for r in rows if r.get("_kickoff_parsed")]
     outcomes = metrics["outcomes"]
     diagnostics = diagnostics or {}
+    metadata = rows[0] if rows else {}
     return {
         "evaluation_scope": scope,
         "model_status": status,
+        "feedback_status": metadata.get("feedback_status") or "UNKNOWN",
+        "feedback_calibrator_created_at_utc": metadata.get("feedback_calibrator_created_at_utc") or "",
+        "market_divergence_status": metadata.get("market_divergence_status") or "UNKNOWN",
+        "market_divergence_calibrator_created_at_utc": metadata.get("market_divergence_calibrator_created_at_utc") or "",
         "n_matches": metrics["n"],
         "brier_score": metrics["brier_score"],
         "log_loss": metrics["log_loss"],
@@ -205,41 +212,68 @@ def build_report(rows, pending_snapshots=0):
     selected, diagnostics = select_latest_pre_match(rows)
     by_status = defaultdict(list)
     for row in selected:
-        by_status[str(row.get("model_status") or "UNKNOWN")].append(row)
+        key = (
+            str(row.get("model_status") or "UNKNOWN"),
+            str(row.get("feedback_status") or "UNKNOWN"),
+            str(row.get("feedback_calibrator_created_at_utc") or ""),
+            str(row.get("market_divergence_status") or "UNKNOWN"),
+            str(row.get("market_divergence_calibrator_created_at_utc") or ""),
+        )
+        by_status[key].append(row)
 
     report = []
-    for status, group in sorted(by_status.items()):
-        market_matched = [row for row in group
-                          if market_probabilities_if_fresh(row) is not None]
-        report.append(_report_row(
-            "MODEL_LATEST_PREMATCH_ALL", status, group,
-            market_matched_n=len(market_matched),
-            diagnostics=diagnostics, pending=pending_snapshots,
-        ))
-        report.append(_report_row(
-            "MODEL_MATCHED_FRESH_MARKET", status, market_matched,
-            market_matched_n=len(market_matched),
-            diagnostics=diagnostics, pending=pending_snapshots,
-        ))
-        # Model and market metrics use exactly the same match IDs.
+    for (status, _feedback_status, _feedback_created,
+         _divergence_status, _divergence_created), group in sorted(by_status.items()):
+        calibrated_rows = [
+            row for row in group if probabilities_from(row, "prob") is not None
+        ]
+        raw_rows = [
+            row for row in group if probabilities_from(row, "model_raw_prob") is not None
+        ]
+        paired_rows = [
+            row for row in group
+            if probabilities_from(row, "prob") is not None
+            and probabilities_from(row, "model_raw_prob") is not None
+            and market_probabilities_if_fresh(row) is not None
+        ]
         market_rows = []
-        for row in market_matched:
+        for row in paired_rows:
             market = market_probabilities_if_fresh(row)
             copy = dict(row)
             copy["market_prob_home"] = market["HOME"]
             copy["market_prob_draw"] = market["DRAW"]
             copy["market_prob_away"] = market["AWAY"]
             market_rows.append(copy)
+
+        report.append(_report_row(
+            "CALIBRATED_MODEL_LATEST_PREMATCH_ALL", status, calibrated_rows,
+            market_matched_n=len(paired_rows), diagnostics=diagnostics,
+            pending=pending_snapshots,
+        ))
+        report.append(_report_row(
+            "RAW_MODEL_LATEST_PREMATCH_ALL", status, raw_rows,
+            market_matched_n=len(paired_rows), diagnostics=diagnostics,
+            pending=pending_snapshots, metric_prefix="model_raw_prob",
+        ))
+        report.append(_report_row(
+            "CALIBRATED_MODEL_MATCHED_FRESH_MARKET", status, paired_rows,
+            market_matched_n=len(paired_rows), diagnostics=diagnostics,
+            pending=pending_snapshots,
+        ))
+        report.append(_report_row(
+            "RAW_MODEL_MATCHED_FRESH_MARKET", status, paired_rows,
+            market_matched_n=len(paired_rows), diagnostics=diagnostics,
+            pending=pending_snapshots, metric_prefix="model_raw_prob",
+        ))
         report.append(_report_row(
             "MARKET_MATCHED_FRESH", status, market_rows,
-            metric_prefix="market_prob",
-            market_matched_n=len(market_matched),
+            metric_prefix="market_prob", market_matched_n=len(paired_rows),
             diagnostics=diagnostics, pending=pending_snapshots,
         ))
 
     if not report:
         report.append(_report_row(
-            "MODEL_LATEST_PREMATCH_ALL", "NO_EVALUATED_MATCHES", [],
+            "CALIBRATED_MODEL_LATEST_PREMATCH_ALL", "NO_EVALUATED_MATCHES", [],
             diagnostics=diagnostics, pending=pending_snapshots,
         ))
     return report, {
@@ -268,7 +302,10 @@ def load_evaluated_rows(db_path=DB_PATH):
         rows = [dict(r) for r in conn.execute("""
             SELECT id, workflow_run_id, match_id, match_name, generated_at_utc,
                    kickoff_utc, prediction, prob_home, prob_draw, prob_away,
-                   model_status, market_status, market_snapshot_utc,
+                   model_raw_prob_home, model_raw_prob_draw, model_raw_prob_away,
+                   model_status, feedback_status, feedback_calibrator_created_at_utc,
+                   market_divergence_status, market_divergence_calibrator_created_at_utc,
+                   market_status, market_snapshot_utc,
                    market_prob_home, market_prob_draw, market_prob_away,
                    actual_outcome, actual_home_score, actual_away_score
             FROM prediction_history
