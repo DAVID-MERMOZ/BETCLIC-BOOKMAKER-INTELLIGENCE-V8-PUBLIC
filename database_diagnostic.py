@@ -4,6 +4,67 @@ from pathlib import Path
 DB_PATH = Path("data/betclic_history.db")
 
 
+def count_unmatched_betclic_links(conn):
+    """Count truly orphaned links, excluding source-verified links anchored to an existing prediction.
+
+    Some historical prediction IDs have no row in the canonical `matches`
+    table. The reconciliation engine can still evaluate them through its
+    direct-fixture path, but only when a manually source-verified link carries
+    the exact prediction identity (ID, teams, kickoff) and source URLs.
+    """
+    tables = {
+        row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )
+    }
+    if "validated_match_links" not in tables or "matches" not in tables:
+        return None, 0, None
+
+    missing_total = conn.execute("""
+        SELECT COUNT(*)
+        FROM validated_match_links l
+        LEFT JOIN matches m ON m.match_id = l.betclic_match_id
+        WHERE m.match_id IS NULL
+    """).fetchone()[0]
+
+    required_link_columns = {
+        row[1] for row in conn.execute(
+            "PRAGMA table_info(validated_match_links)"
+        )
+    }
+    prediction_columns = (
+        {row[1] for row in conn.execute("PRAGMA table_info(prediction_history)")}
+        if "prediction_history" in tables else set()
+    )
+    needed_link = {"validated_by", "validation_notes", "betclic_match", "betclic_date"}
+    needed_prediction = {"match_id", "match_name", "kickoff_utc"}
+    if not needed_link.issubset(required_link_columns) or not needed_prediction.issubset(prediction_columns):
+        return missing_total, 0, missing_total
+
+    manual_anchored = conn.execute("""
+        SELECT COUNT(*)
+        FROM validated_match_links l
+        LEFT JOIN matches m ON m.match_id = l.betclic_match_id
+        WHERE m.match_id IS NULL
+          AND l.validation_status = 'CONFIRMED'
+          AND l.validated_by = 'manual_source_review'
+          AND TRIM(COALESCE(l.betclic_match, '')) <> ''
+          AND TRIM(COALESCE(l.betclic_date, '')) <> ''
+          AND (
+              LOWER(COALESCE(l.validation_notes, '')) LIKE '%http://%'
+              OR LOWER(COALESCE(l.validation_notes, '')) LIKE '%https://%'
+          )
+          AND EXISTS (
+              SELECT 1
+              FROM prediction_history ph
+              WHERE CAST(ph.match_id AS TEXT) = CAST(l.betclic_match_id AS TEXT)
+                AND TRIM(COALESCE(ph.match_name, '')) = TRIM(l.betclic_match)
+                AND datetime(ph.kickoff_utc) = datetime(l.betclic_date)
+          )
+    """).fetchone()[0]
+    return missing_total, manual_anchored, missing_total - manual_anchored
+
+
 def main():
     link_integrity_ok = True
     if not DB_PATH.is_file():
@@ -256,12 +317,18 @@ def main():
                 print("- provider_results absente : contrôle fournisseur impossible.")
 
             if "matches" in tables:
-                missing_betclic = conn.execute("""
-                    SELECT COUNT(*) FROM validated_match_links l
-                    LEFT JOIN matches m ON m.match_id = l.betclic_match_id
-                    WHERE m.match_id IS NULL
-                """).fetchone()[0]
-                print(f"- Liens sans match Betclic correspondant : {missing_betclic}")
+                missing_betclic_total, manual_prediction_anchored, missing_betclic = (
+                    count_unmatched_betclic_links(conn)
+                )
+                print(f"- Liens sans match canonique dans matches : {missing_betclic_total}")
+                print(
+                    "- Dont liens manuels sourcés ancrés à une prédiction existante : "
+                    f"{manual_prediction_anchored}"
+                )
+                print(
+                    "- Liens sans correspondance canonique ni prédiction : "
+                    f"{missing_betclic}"
+                )
             else:
                 missing_betclic = None
                 print("- matches absente : contrôle Betclic impossible.")
