@@ -63,7 +63,7 @@ class SportScoreCheckpointTests(unittest.TestCase):
                 """)
             with patch("sportscore_results.fetch_day",
                        side_effect=[RuntimeError("HTTP 503"), [], []]) as fetch:
-                result = collect(days_back=1, db_path=db)
+                result = collect(days_back=2, db_path=db)
             self.assertEqual(result[1], 2)
             self.assertEqual(len(result[6]), 1)
             self.assertEqual(fetch.call_count, 3)
