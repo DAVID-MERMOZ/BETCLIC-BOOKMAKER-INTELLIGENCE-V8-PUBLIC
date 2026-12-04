@@ -19,7 +19,7 @@ from backfill_prediction_history import (
     list_runs,
 )
 
-MAX_RUNS_PER_EXECUTION = 6
+MAX_RUNS_PER_EXECUTION = 4
 ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 90
 
 
