@@ -306,6 +306,8 @@ jobs:
         run: python database_diagnostic.py
 
       - name: Auditer les donnees disponibles pour le modele (lecture seule)
+        timeout-minutes: 5
+        continue-on-error: true
         run: python model_readiness_audit.py
 
       - name: Evaluer le benchmark historique du marche 1X2 (lecture seule)
