@@ -469,6 +469,11 @@ jobs:
           print("FUSION FINALE AVANT SAUVEGARDE : SQLITE OK")
           PY
 
+      - name: Mesurer la croissance des donnees historiques verifiees (agregats uniquement)
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: python history_growth_report.py
+
       - name: Sauvegarder durablement la base privee avec les resultats confirmes
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
@@ -539,6 +544,7 @@ jobs:
             reports/prediction_history_evaluation.csv
             reports/reconciliation_summary.json
             reports/confirmed_prediction_overlap.csv
+            reports/history_growth.json
             reports/hybrid_market_form_experiment.json
             reports/model_release_decision.json
             reports/team_form_predictions.csv
