@@ -59,8 +59,8 @@ def fair_probs(prices):
     return {k: v / total for k, v in implied.items()} if total > 0 else None
 
 
-def validate_probability_map(probs, tolerance=1e-6):
-    """Refuse les vecteurs 1X2 incomplets, non finis, hors bornes ou non normalises."""
+def validate_probability_map(probs, tolerance=2e-6):
+    """Valide un vecteur 1X2 et corrige uniquement le bruit d'arrondi CSV."""
     if not isinstance(probs, dict) or set(probs) != set(CLASSES):
         raise ValueError("Vecteur de probabilites 1X2 incomplet ou classes inattendues.")
     values = {}
@@ -72,9 +72,12 @@ def validate_probability_map(probs, tolerance=1e-6):
         if not math.isfinite(value) or value < 0.0 or value > 1.0:
             raise ValueError(f"Probabilite hors bornes pour {label}: {value}.")
         values[label] = value
-    if abs(sum(values.values()) - 1.0) > tolerance:
+    total = sum(values.values())
+    if abs(total - 1.0) > tolerance or total <= 0.0:
         raise ValueError("Les probabilites 1X2 ne totalisent pas 1.")
-    return values
+    # Round-trip CSV peut produire 1.000001/0.999999. Renormaliser
+    # seulement dans cette tolérance étroite évite de masquer un vecteur invalide.
+    return {label: value / total for label, value in values.items()}
 
 
 def expected_calibration_error(rows, bins=10):
