@@ -22,6 +22,8 @@ from match_results_report import (
 PUBLIC_REPO = "DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8-PUBLIC"
 MAIN_WORKFLOW = ".github/workflows/main.yml"
 DB_PATH = Path("data/betclic_history.db")
+MAX_RUNS_PER_EXECUTION = 5
+ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 45
 REQUIRED = ("match_id", "match_name", "kickoff_utc", "prediction",
             "prob_home", "prob_draw", "prob_away", "model_status")
 
@@ -63,7 +65,7 @@ def gh(*args):
     env = os.environ.copy()
     env.setdefault("GH_TOKEN", env.get("PRIVATE_REPO_TOKEN", ""))
     result = subprocess.run(["gh", *args], check=True, text=True,
-                            capture_output=True, env=env, timeout=60)
+                            capture_output=True, env=env, timeout=20)
     return result.stdout
 
 
@@ -78,6 +80,13 @@ def list_runs():
         if len(parts) == 2:
             runs.append((parts[0], parts[1]))
     return runs
+
+
+def select_run_batch(runs, limit=MAX_RUNS_PER_EXECUTION):
+    """Process only the newest bounded set; artifact checkpoints resume the rest."""
+    if limit < 1:
+        raise ValueError("limit must be positive")
+    return list(runs)[:limit]
 
 
 def artifact_names(run_id):
@@ -138,7 +147,8 @@ def process_artifact(run_id, generated_at, artifact, temp_root, apply, seen_keys
     target.mkdir(parents=True, exist_ok=True)
     subprocess.run(["gh", "run", "download", run_id, "--repo", PUBLIC_REPO,
                     "--name", artifact, "--dir", str(target)],
-                   check=True, text=True, capture_output=True)
+                   check=True, text=True, capture_output=True,
+                   timeout=ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS)
     csv_files = list(target.rglob("team_form_predictions.csv"))
     if not csv_files:
         return {"run_id": run_id, "artifact": artifact, "csv": False,
@@ -325,6 +335,7 @@ def main():
     if args.apply and os.getenv("BETCLIC_BACKFILL_APPROVED") != "YES":
         raise SystemExit("--apply requires BETCLIC_BACKFILL_APPROVED=YES")
     runs = list_runs()
+    selected_runs = select_run_batch(runs)
     scanned = artifacts_seen = rows = inserted = skipped_checkpoint = 0
     details = []
     ensure_backfill_checkpoint()
@@ -333,7 +344,7 @@ def main():
     archived_fixtures = {}
     with tempfile.TemporaryDirectory(prefix="betclic-backfill-") as tmp:
         root = Path(tmp)
-        for run_id, _run_created_at in runs:
+        for run_id, _run_created_at in selected_runs:
             scanned += 1
             for artifact_id, name, artifact_created_at in artifact_names(run_id):
                 if artifact_id in processed_artifacts:
@@ -354,13 +365,17 @@ def main():
                     processed_artifacts.add(artifact_id)
                     if result["csv"] and result["rows"]:
                         details.append(result)
-                except subprocess.CalledProcessError:
-                    print(f"ARTIFACT_SKIP run={run_id} artifact={artifact_id} reason=download_or_api_error")
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                    reason = "download_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "download_or_api_error"
+                    print(f"ARTIFACT_SKIP run={run_id} artifact={artifact_id} reason={reason}")
     audit = audit_existing_database(seen_keys)
     print("BACKFILL_DATABASE_AUDIT", audit)
     print("BACKFILL_NAME_DATE_CROSSWALK", audit_name_date_crosswalk(archived_fixtures))
     print("BACKFILL_SUMMARY", {
         "mode": "APPLY" if args.apply else "DRY_RUN",
+        "available_main_runs": len(runs),
+        "selected_main_runs": len(selected_runs),
+        "max_runs_per_execution": MAX_RUNS_PER_EXECUTION,
         "successful_main_runs": scanned,
         "unexpired_artifacts_scanned": artifacts_seen,
         "artifacts_skipped_from_private_checkpoint": skipped_checkpoint,
