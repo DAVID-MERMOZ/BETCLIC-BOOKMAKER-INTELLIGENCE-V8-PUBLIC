@@ -198,6 +198,63 @@ class MergeDatabaseCheckpointTests(unittest.TestCase):
                  2, 1, "CONFIRMED")
             ])
 
+    def test_identical_confirmed_link_ignores_local_insert_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            local = Path(directory) / "local.db"
+            remote = Path(directory) / "remote.db"
+            schema = """
+                CREATE TABLE validated_match_links (
+                    candidate_id TEXT PRIMARY KEY,
+                    betclic_match_id TEXT NOT NULL,
+                    betclic_match TEXT,
+                    betclic_date TEXT,
+                    provider TEXT NOT NULL,
+                    provider_match_id TEXT NOT NULL,
+                    provider_competition TEXT,
+                    provider_match TEXT,
+                    provider_date TEXT,
+                    home_score INTEGER NOT NULL,
+                    away_score INTEGER NOT NULL,
+                    validation_status TEXT NOT NULL CHECK (validation_status = 'CONFIRMED'),
+                    validated_by TEXT,
+                    validated_at TEXT,
+                    validation_notes TEXT,
+                    linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (provider, provider_match_id)
+                )
+            """
+            values = (
+                "candidate-same", "betclic-same", "Home - Away", "2026-11-20",
+                "sportscore", "provider-same", "League", "Home - Away",
+                "2026-11-20T18:00:00Z", 2, 1, "CONFIRMED",
+                "manual_review", "2026-11-21T00:00:00Z", "Checked",
+            )
+            with sqlite3.connect(local) as conn:
+                conn.execute(schema)
+                conn.execute(
+                    "INSERT INTO validated_match_links VALUES ("
+                    + ",".join("?" for _ in range(16)) + ")",
+                    values + ("2026-11-21T00:00:00Z",),
+                )
+            with sqlite3.connect(remote) as conn:
+                conn.execute(schema)
+                conn.execute(
+                    "INSERT INTO validated_match_links VALUES ("
+                    + ",".join("?" for _ in range(16)) + ")",
+                    values + ("2026-11-22T00:00:00Z",),
+                )
+            with patch.object(merge_database, "LOCAL_DB", local):
+                merge_database.merge_databases(remote)
+            with sqlite3.connect(local) as conn:
+                rows = conn.execute("""
+                    SELECT candidate_id, home_score, away_score, linked_at
+                    FROM validated_match_links
+                """).fetchall()
+            self.assertEqual(rows, [(
+                "candidate-same", 2, 1, "2026-11-21T00:00:00Z"
+            )])
+
+
     def test_conflicting_confirmed_match_link_is_not_silently_overwritten(self):
         with tempfile.TemporaryDirectory() as directory:
             local = Path(directory) / "local.db"
