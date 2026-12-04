@@ -19,6 +19,9 @@ from backfill_prediction_history import (
     list_runs,
 )
 
+MAX_RUNS_PER_EXECUTION = 6
+ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 90
+
 
 def ensure_schema(db_path=DB_PATH):
     with sqlite3.connect(db_path) as conn:
@@ -98,6 +101,7 @@ def process_artifact(run_id, artifact_id, artifact_name, artifact_created_at, ro
         ["gh", "run", "download", str(run_id), "--repo", PUBLIC_REPO,
          "--name", artifact_name, "--dir", str(target)],
         check=True, text=True, capture_output=True, env=env,
+        timeout=ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS,
     )
     updated = 0
     csv_files = list(target.rglob("team_form_predictions.csv"))
@@ -143,7 +147,14 @@ def main():
     runs_skipped = len(seen_runs)
     with tempfile.TemporaryDirectory(prefix="betclic-feedback-metadata-") as tmp:
         root = Path(tmp)
-        for run_id, _ in unscanned_runs(list_runs(), seen_runs):
+        pending_runs = unscanned_runs(list_runs(), seen_runs)
+        selected_runs = pending_runs[:MAX_RUNS_PER_EXECUTION]
+        print("FEEDBACK_METADATA_BATCH", {
+            "pending_runs": len(pending_runs),
+            "selected_runs": len(selected_runs),
+            "max_runs_per_execution": MAX_RUNS_PER_EXECUTION,
+        }, flush=True)
+        for run_id, _ in selected_runs:
             scanned += 1
             try:
                 candidates = [
@@ -164,12 +175,13 @@ def main():
                     continue
                 try:
                     count = process_artifact(run_id, artifact_id, name, created_at, root)
-                except subprocess.CalledProcessError as exc:
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
                     run_ok = False
                     run_errors += 1
                     print("FEEDBACK_METADATA_ARTIFACT_ERROR", {
                         "run_id": str(run_id), "artifact_id": str(artifact_id),
-                        "returncode": exc.returncode,
+                        "returncode": getattr(exc, "returncode", None),
+                        "timed_out": isinstance(exc, subprocess.TimeoutExpired),
                     }, flush=True)
                     continue
                 artifacts += 1
