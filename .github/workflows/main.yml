@@ -241,15 +241,50 @@ jobs:
           # Le détail nominatif des rapprochements rejetés reste exclusivement privé.
           test -s reports/unmatched_matches.csv
           cp reports/unmatched_matches.csv /tmp/betclic-private-validation/reports/unmatched_matches_audit.csv
-          git -C /tmp/betclic-private-validation config user.name "BETCLIC validation workflow"
-          git -C /tmp/betclic-private-validation config user.email "actions@users.noreply.github.com"
-          git -C /tmp/betclic-private-validation add reports/match_validation_registry.csv reports/unmatched_matches_audit.csv
-          if ! git -C /tmp/betclic-private-validation diff --cached --quiet; then
-            git -C /tmp/betclic-private-validation commit -m "Update private match validation and unmatched audit"
-            git -C /tmp/betclic-private-validation push
-          else
-            echo "Registre prive et audit deja a jour."
-          fi
+          private_repo=/tmp/betclic-private-validation
+          git -C "$private_repo" config user.name "BETCLIC validation workflow"
+          git -C "$private_repo" config user.email "actions@users.noreply.github.com"
+
+          # Le dépôt privé peut recevoir des commits d'autres workflows entre
+          # le clone et le push. Rebaser seul peut créer un conflit sur le CSV.
+          # On repart donc de la dernière version distante et on reconstruit
+          # le registre en préservant explicitement toutes les décisions humaines.
+          pushed=false
+          for attempt in 1 2 3 4 5; do
+            git -C "$private_repo" fetch origin main
+            git -C "$private_repo" reset --hard origin/main
+
+            if git -C "$private_repo" show origin/main:reports/match_validation_registry.csv \
+              > reports/match_validation_registry.csv 2>/dev/null; then
+              echo "Registre humain distant restauré avant fusion."
+            else
+              echo "Aucun registre distant existant; création initiale."
+              rm -f reports/match_validation_registry.csv
+            fi
+
+            python match_validation_registry.py
+            cp reports/match_validation_registry.csv "$private_repo/reports/match_validation_registry.csv"
+            cp reports/unmatched_matches.csv "$private_repo/reports/unmatched_matches_audit.csv"
+
+            git -C "$private_repo" add reports/match_validation_registry.csv reports/unmatched_matches_audit.csv
+            if ! git -C "$private_repo" diff --cached --quiet; then
+              git -C "$private_repo" commit -m "Update private match validation and unmatched audit"
+            else
+              echo "Registre privé et audit déjà à jour."
+            fi
+
+            if git -C "$private_repo" push origin HEAD:main; then
+              pushed=true
+              echo "Synchronisation privée réussie (tentative $attempt)."
+              break
+            fi
+            echo "Push concurrent refusé (tentative $attempt); nouvelle lecture de main."
+            sleep "$attempt"
+          done
+          test "$pushed" = true || {
+            echo "ERREUR: impossible de synchroniser le registre privé après 5 tentatives."
+            exit 1
+          }
 
       - name: Appliquer uniquement les validations humaines explicites
         run: python apply_validated_results.py
