@@ -1,8 +1,8 @@
-"""Verrou strict de promotion: aucun modele experimental n'est active automatiquement.
+"""Strict promotion gate for experimental hybrid forecasts.
 
-Le candidat doit battre le marche sur Brier ET LogLoss sur au moins 30
-predictions walk-forward appariées. Meme si ce seuil passe, le statut reste
-CANDIDATE_FOR_MANUAL_REVIEW: le passage en production exige un contrôle séparé.
+A blend must beat both the market-only and team-form-only baselines on
+Brier and Log Loss over the same chronological walk-forward sample.
+Passing remains a manual-review candidate; production is never auto-enabled.
 """
 from __future__ import annotations
 import json
@@ -14,60 +14,85 @@ OUTPUT = Path("reports/model_release_decision.json")
 MIN_CHRONOLOGICAL_TEST = 30
 
 
-def decide():
+def _valid_metrics(metrics):
+    if not isinstance(metrics, dict):
+        return False
+    try:
+        brier = float(metrics["brier_score"])
+        log_loss = float(metrics["log_loss"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    return (0.0 <= brier <= 2.0 and log_loss >= 0.0)
+
+
+def decide(source=SOURCE):
     decision = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "source": str(SOURCE),
+        "source": str(source),
         "minimum_chronological_test_n": MIN_CHRONOLOGICAL_TEST,
         "production_enabled": False,
         "decision": "BLOCKED",
         "reason": "HYBRID_EVALUATION_REPORT_MISSING",
     }
-    if not SOURCE.is_file():
+    if not Path(source).is_file():
         return decision
 
-    report = json.loads(SOURCE.read_text(encoding="utf-8"))
+    report = json.loads(Path(source).read_text(encoding="utf-8"))
     test_n = int(report.get("chronological_test_n") or 0)
-    eligible = report.get("weights_better_on_both_metrics") or []
     market = report.get("market_metrics") or {}
+    team_form = report.get("team_form_metrics") or {}
     blends = report.get("blend_metrics") or {}
+    eligible = report.get("weights_better_on_both_metrics") or []
 
     decision.update({
         "hybrid_status": report.get("status"),
         "chronological_test_n": test_n,
         "market_metrics": market,
-        "eligible_blend_weights": eligible,
+        "team_form_metrics": team_form,
+        "eligible_blend_weights_vs_market": eligible,
+        "eligible_blend_weights": [],
         "production_enabled": False,
     })
 
     if test_n < MIN_CHRONOLOGICAL_TEST:
         decision["reason"] = "INSUFFICIENT_CHRONOLOGICAL_TEST_SAMPLE"
         return decision
-    if not eligible:
-        decision["reason"] = "NO_BLEND_BEATS_MARKET_ON_BRIER_AND_LOGLOSS"
+    if not _valid_metrics(market):
+        decision["reason"] = "INVALID_MARKET_BASELINE_METRICS"
+        return decision
+    if not _valid_metrics(team_form):
+        decision["reason"] = "MISSING_OR_INVALID_TEAM_FORM_BASELINE_METRICS"
         return decision
 
     valid_weights = []
-    for weight in eligible:
-        metrics = blends.get(str(weight)) or blends.get(str(float(weight)))
-        if not metrics:
+    for weight, metrics in blends.items():
+        if not _valid_metrics(metrics):
             continue
-        if (metrics.get("brier_score") is not None
-                and metrics.get("log_loss") is not None
-                and market.get("brier_score") is not None
-                and market.get("log_loss") is not None
-                and metrics["brier_score"] < market["brier_score"]
-                and metrics["log_loss"] < market["log_loss"]):
-            valid_weights.append(float(weight))
+        beats_market = (
+            float(metrics["brier_score"]) < float(market["brier_score"])
+            and float(metrics["log_loss"]) < float(market["log_loss"])
+        )
+        beats_team_form = (
+            float(metrics["brier_score"]) < float(team_form["brier_score"])
+            and float(metrics["log_loss"]) < float(team_form["log_loss"])
+        )
+        if beats_market and beats_team_form:
+            try:
+                valid_weights.append(float(weight))
+            except (TypeError, ValueError, OverflowError):
+                continue
 
     if not valid_weights:
-        decision["reason"] = "METRIC_CROSSCHECK_FAILED"
+        decision["reason"] = (
+            "NO_BLEND_BEATS_BOTH_MARKET_AND_TEAM_FORM_ON_BRIER_AND_LOGLOSS"
+        )
         return decision
 
     decision["decision"] = "CANDIDATE_FOR_MANUAL_REVIEW"
-    decision["reason"] = "CHRONOLOGICAL_GATE_PASSED_BUT_MANUAL_REVIEW_REQUIRED"
-    decision["eligible_blend_weights"] = valid_weights
-    # Jamais d'activation automatique, même si le test est positif.
+    decision["reason"] = (
+        "CHRONOLOGICAL_GATE_PASSED_BOTH_BASELINES_BUT_MANUAL_REVIEW_REQUIRED"
+    )
+    decision["eligible_blend_weights"] = sorted(set(valid_weights))
     decision["production_enabled"] = False
     return decision
 
