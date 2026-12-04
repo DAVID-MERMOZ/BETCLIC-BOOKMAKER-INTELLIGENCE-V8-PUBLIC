@@ -127,6 +127,43 @@ def market_anchored_probabilities(model_probs, market_probs, model_weight=MODEL_
     return validate_probability_map(blended)
 
 
+
+def calibrator_provenance(candidate, previous):
+    """Expose whether the active calibrator was trained now or restored.
+
+    A failed current retraining attempt must not be confused with an older
+    calibrator that independently passed the immutable validation gates.
+    """
+    if candidate and candidate.get("model") is not None:
+        return {
+            "active": candidate,
+            "training_status": candidate.get("status", {}).get("status", "UNKNOWN"),
+            "active_origin": "CURRENT_RUN_VALIDATED",
+        }
+    if previous and previous.get("model") is not None:
+        return {
+            "active": previous,
+            "training_status": (candidate or {}).get("status", {}).get("status", "UNKNOWN"),
+            "active_origin": "PREVIOUSLY_VALIDATED",
+        }
+    return {
+        "active": None,
+        "training_status": (candidate or {}).get("status", {}).get("status", "UNKNOWN"),
+        "active_origin": "NONE",
+    }
+
+
+def load_market_divergence_training_status(
+    path=Path("reports/market_divergence_learning_status.json"),
+):
+    """Read the current run's candidate-training status without trusting it as active."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        return str(payload.get("status") or "UNKNOWN")
+    except (OSError, ValueError, TypeError):
+        return "STATUS_REPORT_UNAVAILABLE"
+
+
 def main():
     if not MODEL_PATH.exists():
         raise SystemExit("MODELE ABSENT : executer team_form_model_experiment.py avant ce script.")
@@ -134,11 +171,11 @@ def main():
     payload = joblib.load(MODEL_PATH)
     model = payload["model"]
     feedback_calibrator = load_validated_calibrator()
-    feedback_status = (feedback_calibrator or {}).get("status", {}).get("status", "NOT_AVAILABLE")
-    print("CALIBRATEUR FEEDBACK :", feedback_status)
     market_feedback = load_validated_market_calibrator()
-    market_feedback_status = (market_feedback or {}).get("status", {}).get("status", "NOT_AVAILABLE")
-    print("CALIBRATEUR DIVERGENCE MODELE/MARCHE :", market_feedback_status)
+    market_divergence_training_status = load_market_divergence_training_status()
+    print("CALIBRATEUR FEEDBACK RESTAURE :", (feedback_calibrator or {}).get("status", {}).get("status", "NOT_AVAILABLE"))
+    print("CALIBRATEUR DIVERGENCE RESTAURE :", (market_feedback or {}).get("status", {}).get("status", "NOT_AVAILABLE"))
+    print("CANDIDAT APPRENTISSAGE DIVERGENCE :", market_divergence_training_status)
     upcoming, rejected = build_upcoming_dataset(DB_PATH)
     samples, _ = build_team_dataset(DB_PATH)
     counts = Counter(row["outcome"] for row in samples)
@@ -157,9 +194,12 @@ def main():
     # Le même calibrateur validé doit aussi alimenter le tableau Telegram.
     # En dessous des seuils ou sans gain hors période, apply_calibrator est neutre.
     feedback = load_and_fit(DB_PATH)
-    active_feedback = feedback if feedback.get("model") is not None else feedback_calibrator
-    active_feedback_status = (active_feedback or {}).get("status", {}).get("status", feedback["status"]["status"])
+    feedback_provenance = calibrator_provenance(feedback, feedback_calibrator)
+    active_feedback = feedback_provenance["active"]
+    active_feedback_status = (active_feedback or {}).get("status", {}).get("status", "NOT_ACTIVE")
     active_feedback_created_at = (active_feedback or {}).get("created_at_utc", "")
+    market_feedback_status = (market_feedback or {}).get("status", {}).get("status", "NOT_ACTIVE")
+    market_feedback_origin = "PREVIOUSLY_VALIDATED" if market_feedback else "NONE"
     now = datetime.now(timezone.utc)
     daily_upcoming = select_daily_fixtures(upcoming, now)
     history = load_history_from_db(DB_PATH)
@@ -209,10 +249,14 @@ def main():
             "model_calibrated_prob_draw": round(calibrated_probs["DRAW"], 6),
             "model_calibrated_prob_away": round(calibrated_probs["AWAY"], 6),
             "feedback_status": active_feedback_status,
+            "feedback_training_status": feedback_provenance["training_status"],
+            "feedback_active_origin": feedback_provenance["active_origin"],
             "feedback_calibrator_created_at_utc": active_feedback_created_at,
             "feedback_history_n": feedback["status"]["history_n"],
             "consensus_method": consensus_method,
             "market_divergence_learning_status": market_feedback_status,
+            "market_divergence_training_status": market_divergence_training_status,
+            "market_divergence_active_origin": market_feedback_origin,
             "consensus_market_gap_pp": consensus_gap_pp,
             "balanced_prediction": max(balanced, key=balanced.get) if balanced else "",
             "balanced_prob_home": round(balanced["HOME"], 6) if balanced else "",
