@@ -55,6 +55,23 @@ class HistoryGrowthReportTests(unittest.TestCase):
         self.assertEqual(collect_metrics(conn)["confirmed_result_matches"], 1)
         conn.close()
 
+    def test_separates_past_unconfirmed_from_future_predicted_matches(self):
+        conn = self.make_db()
+        conn.executescript("""
+            INSERT INTO prediction_history VALUES
+              ('m3','2026-12-01T12:00:00Z','2026-12-01T14:00:00Z',0.4,0.3,0.3,NULL),
+              ('m4','2026-12-01T12:00:00Z','2026-12-01T18:00:00Z',0.4,0.3,0.3,NULL),
+              ('m5','2026-12-01T09:00:00Z','2026-12-01T11:00:00Z',0.4,0.3,0.3,NULL);
+        """)
+        metrics = collect_metrics(conn, as_of="2026-12-01T13:00:00Z")
+        self.assertEqual(
+            metrics["prematch_matches_kickoff_passed_without_confirmed_result"], 1
+        )
+        self.assertEqual(
+            metrics["future_matches_with_valid_prematch_prediction"], 2
+        )
+        conn.close()
+
     def test_snapshot_delta_and_idempotent_run(self):
         conn = self.make_db()
         first = collect_metrics(conn)

@@ -233,7 +233,9 @@ def merge_history_growth_snapshots(conn):
             confirmed_matches_with_prediction INTEGER NOT NULL,
             confirmed_matches_with_valid_prematch_prediction INTEGER NOT NULL,
             evaluated_prediction_snapshots INTEGER NOT NULL,
-            unique_matches_with_evaluated_prediction INTEGER NOT NULL
+            unique_matches_with_evaluated_prediction INTEGER NOT NULL,
+            prematch_matches_kickoff_passed_without_confirmed_result INTEGER,
+            future_matches_with_valid_prematch_prediction INTEGER
         )
     """)
     columns = [
@@ -246,13 +248,25 @@ def merge_history_growth_snapshots(conn):
         "confirmed_matches_with_valid_prematch_prediction",
         "evaluated_prediction_snapshots",
         "unique_matches_with_evaluated_prediction",
+        "prematch_matches_kickoff_passed_without_confirmed_result",
+        "future_matches_with_valid_prematch_prediction",
     ]
-    selected = ", ".join('"' + name + '"' for name in columns)
+    local_columns = {
+        row[1] for row in conn.execute("PRAGMA main.table_info(history_growth_snapshots)")
+    }
+    for name in columns:
+        if name not in local_columns:
+            conn.execute(
+                f"ALTER TABLE main.history_growth_snapshots ADD COLUMN \"{name}\" INTEGER"
+            )
     remote_columns = {
         row[1] for row in conn.execute("PRAGMA remote.table_info(history_growth_snapshots)")
     }
-    if not set(columns).issubset(remote_columns):
+    required_legacy = set(columns[:-2])
+    if not required_legacy.issubset(remote_columns):
         raise RuntimeError("Schema distant history_growth_snapshots incomplet.")
+    shared = [name for name in columns if name in remote_columns]
+    selected = ", ".join('"' + name + '"' for name in shared)
     conn.execute(
         f"INSERT OR IGNORE INTO main.history_growth_snapshots ({selected}) "
         f"SELECT {selected} FROM remote.history_growth_snapshots"
