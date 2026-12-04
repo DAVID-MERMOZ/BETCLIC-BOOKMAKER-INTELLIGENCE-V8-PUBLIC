@@ -1,5 +1,25 @@
 {
-  "pending": {},
+  "pending": {
+    "todays_sample_predictions.csv": {
+      "attempting_parts": [],
+      "revision": true,
+      "row_signatures": {
+        "0ba461fe3c09d66b7368fe87c1cc9bc84879d9d135094c4e8a6f029f2504f59a": "23e482b76fcb21c6e08ca6cb0f1259862989cd9382f157acac8a92d3e76dbc30",
+        "3e67c161f019706389d6f1f5a7a4b9a48832cbdaa6a5b1028c3309d448c5a550": "32c1abfdc331ec529a76d49cefe3d5d3a0dc081b9aaf65cb33af48dd786d2dbe",
+        "47c2681ce9a4b5a8ddbe01303316591c852b5c859003ad1370cbf16d73d8a25e": "dd215e56727751ce99f650075f86dc5c036b9591747de3ba965dfd1dea800f84",
+        "8ab3753718702fed2f4bf8afd9857426242cd1484a10632c63e9efdac882e979": "d707bcfc3cb39f78a048cc0239b86880d0650aa0ba2861ee7f8a116d59ca93d6",
+        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "2eda977bce78e507489bf738b7b39096967f7388971631430e19ba599b3a4d6d",
+        "b0aba8ce07f676539ea553656fad0b04cf8c8ab94f773dc5122d49a856471f64": "735d4df6cfb58ec403d6a4f6309c9b0eb7e3ffad51bac4b4e9ac095806af9574",
+        "beb4847ab5c153235c139cca0f78a749148afa231d2dc4fa475c6f0e09f6dae1": "bf4375275c66da72d4cdd4ad3070ef1d94ff8f9d911720d1fb99cd9075a874d1",
+        "de680ad83d633d65045b73864d5ebbbe02576a72fdad821dc7f1df5873654352": "60f634f0105f105668530799481827b42cca3d21183a587eadb5d661ee7a5a57",
+        "ded702daff090f2f4cabcfa9996e4f861e423d375dce6eaf90be886c5b5ca105": "85df6287ac3c8800a6fcc998ff119522eca558b4540edf3711e9edb06e25e4b8"
+      },
+      "sent_parts": [],
+      "signature": "0a89f5373c1d99b97df79ddf5435d1ba37df4f60015a2472d0b1286da68ae674",
+      "total_parts": 3,
+      "uncertain_parts": []
+    }
+  },
   "quarantined": [],
   "sources": {
     "todays_sample_predictions.csv": {
