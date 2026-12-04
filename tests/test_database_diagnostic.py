@@ -19,6 +19,15 @@ class DatabaseDiagnosticManualSourceTests(unittest.TestCase):
                 match_id TEXT, collected_at TEXT, market_name TEXT,
                 selection_name TEXT, odds REAL, suspended INTEGER
             )""")
+            conn.executemany(
+                "INSERT INTO odds_history VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    ("betclic-1", "2026-12-04T10:00:00+00:00",
+                     "1X2", "Home", 2.0, 0),
+                    ("betclic-1", "2026-12-04T10:00:00+00:00",
+                     "Both Teams to Score", "Yes", 1.7, 0),
+                ],
+            )
             conn.execute("""CREATE TABLE provider_results (
                 provider TEXT, provider_match_id TEXT,
                 home_score INTEGER, away_score INTEGER
@@ -49,6 +58,8 @@ class DatabaseDiagnosticManualSourceTests(unittest.TestCase):
             self.assertIn("Dont validations manuelles sourcées acceptées : 1", output.getvalue())
             self.assertIn("Absences fournisseur non justifiées : 0", output.getvalue())
             self.assertIn("INTEGRITE SQLITE ET LIENS VALIDES : OK", output.getvalue())
+            self.assertIn("Marchés BTTS détectés : ['Both Teams to Score']", output.getvalue())
+            self.assertIn("Marchés 1X2 détectés : ['1X2']", output.getvalue())
 
     def test_missing_provider_link_without_manual_source_remains_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
