@@ -266,14 +266,14 @@ jobs:
             cp reports/match_validation_registry.csv "$private_repo/reports/match_validation_registry.csv"
             cp reports/unmatched_matches.csv "$private_repo/reports/unmatched_matches_audit.csv"
 
-            git -C "$private_repo" add reports/match_validation_registry.csv reports/unmatched_matches_audit.csv
+            git -C /tmp/betclic-private-validation add reports/match_validation_registry.csv reports/unmatched_matches_audit.csv
             if ! git -C "$private_repo" diff --cached --quiet; then
               git -C "$private_repo" commit -m "Update private match validation and unmatched audit"
             else
               echo "Registre privé et audit déjà à jour."
             fi
 
-            if git -C "$private_repo" push origin HEAD:main; then
+            if git -C /tmp/betclic-private-validation push origin HEAD:main; then
               pushed=true
               echo "Synchronisation privée réussie (tentative $attempt)."
               break
