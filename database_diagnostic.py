@@ -74,6 +74,35 @@ def main():
             print(f"- Lignes sans identifiant/date : {null_required}")
             print(f"- Cotes nulles ou <= 1 : {invalid_odds}")
 
+            # Audit explicite des marchés réellement stockés : ne pas supposer
+            # que BTTS/1X2 existent uniquement parce que des cotes sont présentes.
+            market_coverage = conn.execute("""
+                SELECT COALESCE(NULLIF(TRIM(market_name), ''), '(VIDE)'),
+                       COUNT(*), COUNT(DISTINCT match_id)
+                FROM odds_history
+                GROUP BY COALESCE(NULLIF(TRIM(market_name), ''), '(VIDE)')
+                ORDER BY COUNT(*) DESC, 1
+            """).fetchall()
+            normalized_markets = [str(row[0]).casefold() for row in market_coverage]
+            btts_markets = [
+                row[0] for row in market_coverage
+                if any(token in str(row[0]).casefold()
+                       for token in ("btts", "both teams", "les deux equipes",
+                                     "les deux équipes"))
+            ]
+            one_x_two_markets = [
+                row[0] for row in market_coverage
+                if any(token in str(row[0]).casefold()
+                       for token in ("1x2", "match result", "full time result",
+                                     "résultat du match", "resultat du match"))
+            ]
+            print("- Marchés distincts stockés :", len(market_coverage))
+            print("- Marchés BTTS détectés :", btts_markets or "NON IDENTIFIÉS")
+            print("- Marchés 1X2 détectés :", one_x_two_markets or "NON IDENTIFIÉS")
+            print("- Couverture brute par marché (nom : lignes / matchs) :")
+            for market_name, market_rows, fixture_count in market_coverage:
+                print(f"  {market_name}: {market_rows:,} / {fixture_count:,}")
+
             date_range = conn.execute("""
                 SELECT MIN(collected_at), MAX(collected_at)
                 FROM odds_history
