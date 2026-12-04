@@ -1,19 +1,5 @@
 {
-  "pending": {
-    "todays_sample_predictions.csv": {
-      "attempting_parts": [],
-      "revision": true,
-      "row_signatures": {
-        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "d3f5fa5749b86d93b05fcdfa7928c7e8bb92c48b5522dd4bd6cbe6b06a915477"
-      },
-      "sent_parts": [
-        0
-      ],
-      "signature": "03dd176fd12115d67be12557a97a5a0ea7200f9e3d9ef27b51060e126779ea2f",
-      "total_parts": 1,
-      "uncertain_parts": []
-    }
-  },
+  "pending": {},
   "quarantined": [],
   "sources": {
     "todays_sample_predictions.csv": {
@@ -44,7 +30,7 @@
         "93a36ec65cbfcb1ae60b761cef4ea4ea8bf56d833f156b8b2fb96a19594f224b": "22942ff4625045fe222a812d200d7551768cdeae8ccc9fa0672f772ec4b3b6cc",
         "a24bf2e13e289c4ffc97b17fe9df5be77a185530cf53cdeea683cdf46cefa753": "74faa16559755b08b9f01a396b56010ae0f1c8823826ce37b4a4cae107c69b37",
         "aaaf401141520a63eb1de2f326ded3ec6a035dfda365e1161915d8eb0da77b4b": "98b84e45c596ccc5deccd0c8b4334ac5f7dfdb0fcd3aeeda40212b8e7bca7d4b",
-        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "50160775930c816c26665ca1714a71bec51206db5579fb58edef5bdd46b16a44",
+        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "d3f5fa5749b86d93b05fcdfa7928c7e8bb92c48b5522dd4bd6cbe6b06a915477",
         "b0aba8ce07f676539ea553656fad0b04cf8c8ab94f773dc5122d49a856471f64": "fad0efb786160f7ba8b1b5e2622d3bf579d0ed36724ccb722aa511cd01ea606c",
         "b389fa2d74da3fcb8b44b7d7ef319a7ae9f97c576ff2940e172851fb1c4c6c88": "00fdce33bb0a0ada1d48521debbffe873f21f9a70fb1b3ca3f4acb27e93bc33a",
         "beb4847ab5c153235c139cca0f78a749148afa231d2dc4fa475c6f0e09f6dae1": "cb5df2bd3688b2d2188178eefb4958c3073fad6a1d158ddadfcf6db5a362d7de",
@@ -58,7 +44,7 @@
         "f73fd91bbbefe79c50b1360f489f5183a5698bb89f2e8f3c45a9305845b4f6ea": "e6478f7b84338da6bbf8c1991ed3706d645626e0976894b3a2e2af028e098b0c",
         "f833b3cf0f886a662d7c4c33f3adb8163deef59a195d71f9d25336518bab1fd2": "d4eac54f26adbe9b426a1439d74e54cc8c5aee1bb78c2b1d6ad221a81d44ba7c"
       },
-      "sent_at_utc": "2026-12-04T06:43:18.644202+00:00"
+      "sent_at_utc": "2026-12-04T06:51:47.484116+00:00"
     }
   },
   "version": 3
