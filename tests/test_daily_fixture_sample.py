@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from daily_fixture_sample import (
     CONSENSUS_NOTE, MODEL_BLEND_WEIGHT, extract_market_snapshot,
     market_anchored_probabilities, select_daily_fixtures,
+    calibrator_provenance, load_market_divergence_training_status,
 )
 from prediction_feedback_learning import apply_calibrator
 
@@ -166,6 +167,33 @@ class DailyFixtureSampleTests(unittest.TestCase):
                 {"HOME": 0.4, "DRAW": 0.3, "AWAY": 0.3},
                 model_weight=1.5,
             )
+
+
+    def test_calibrator_provenance_distinguishes_current_and_previous_validation(self):
+        previous = {"model": object(), "status": {"status": "VALIDATED_OLD"}, "created_at_utc": "old"}
+        failed_candidate = {"model": None, "status": {"status": "FEEDBACK_DISABLED_NO_ROBUST_HOLDOUT_GAIN"}}
+        result = calibrator_provenance(failed_candidate, previous)
+        self.assertEqual(result["active"], previous)
+        self.assertEqual(result["training_status"], "FEEDBACK_DISABLED_NO_ROBUST_HOLDOUT_GAIN")
+        self.assertEqual(result["active_origin"], "PREVIOUSLY_VALIDATED")
+
+        current = {"model": object(), "status": {"status": "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT"}}
+        result = calibrator_provenance(current, previous)
+        self.assertEqual(result["active"], current)
+        self.assertEqual(result["active_origin"], "CURRENT_RUN_VALIDATED")
+
+    def test_calibrator_provenance_reports_none_when_no_validated_artifact(self):
+        candidate = {"model": None, "status": {"status": "FEEDBACK_DISABLED_INSUFFICIENT_HISTORY"}}
+        result = calibrator_provenance(candidate, None)
+        self.assertIsNone(result["active"])
+        self.assertEqual(result["active_origin"], "NONE")
+
+    def test_market_training_status_reader_handles_missing_report(self):
+        from pathlib import Path
+        self.assertEqual(
+            load_market_divergence_training_status(Path("does-not-exist-status.json")),
+            "STATUS_REPORT_UNAVAILABLE",
+        )
 
 
 if __name__ == "__main__":
