@@ -126,6 +126,12 @@ TEAM_ALIASES = {
     "bruges": "brugge kv",
     "rc celta": "rc celta de vigo",
     "isloch": "isloch minsk",
+    # Variantes exactes confirmees par l audit prive du 04/12/2026.
+    # Elles corrigent les libelles fournisseurs sans assouplir les seuils.
+    "real sociedad de futbol": "real sociedad",
+    "remo pa": "remo",
+    "corinthians sp": "corinthians paulista",
+    "al wahda uae": "al wahda abu dhabi",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
