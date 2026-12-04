@@ -651,7 +651,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(len(after["quarantined"]), 1)
         self.assertEqual(attempts, ["part-1", "part-2"])
 
-    def test_notification_workflows_share_serialized_concurrency_group(self):
+    def test_pilot_does_not_block_production_concurrency_group(self):
         from pathlib import Path
 
         root = Path(__file__).resolve().parents[1]
@@ -668,8 +668,9 @@ class TelegramHybridDedupTests(unittest.TestCase):
                           if line.startswith("  cancel-in-progress:"))
             configurations.append((group, cancel))
 
-        self.assertEqual(configurations[0], configurations[1])
         self.assertEqual(configurations[0], ("betclic-prediction-pipeline", "false"))
+        self.assertEqual(configurations[1], ("betclic-pilot-validation", "false"))
+        self.assertNotEqual(configurations[0][0], configurations[1][0])
 
 
 if __name__ == "__main__":
