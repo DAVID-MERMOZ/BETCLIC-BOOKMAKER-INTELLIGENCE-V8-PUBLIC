@@ -13,8 +13,8 @@ from backfill_prediction_history import (
 
 
 class BackfillBatchTests(unittest.TestCase):
-    def test_default_batch_size_is_six_within_workflow_budget(self):
-        self.assertEqual(MAX_RUNS_PER_EXECUTION, 6)
+    def test_default_batch_size_is_twelve_within_workflow_budget(self):
+        self.assertEqual(MAX_RUNS_PER_EXECUTION, 12)
 
     def test_run_batch_is_bounded_and_preserves_newest_first_order(self):
         runs = [(f"run-{i}", f"2026-12-{i:02d}") for i in range(1, 9)]
