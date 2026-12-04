@@ -8,11 +8,14 @@ from backfill_prediction_history import (
     admissible_row, audit_existing_database, audit_name_date_crosswalk,
     effective_generated_at, ensure_backfill_checkpoint, load_processed_artifact_ids,
     mark_artifact_processed, select_run_batch, load_scanned_run_ids,
-    mark_run_scanned,
+    mark_run_scanned, MAX_RUNS_PER_EXECUTION,
 )
 
 
 class BackfillBatchTests(unittest.TestCase):
+    def test_default_batch_size_is_six_within_workflow_budget(self):
+        self.assertEqual(MAX_RUNS_PER_EXECUTION, 6)
+
     def test_run_batch_is_bounded_and_preserves_newest_first_order(self):
         runs = [(f"run-{i}", f"2026-12-{i:02d}") for i in range(1, 9)]
         self.assertEqual(
