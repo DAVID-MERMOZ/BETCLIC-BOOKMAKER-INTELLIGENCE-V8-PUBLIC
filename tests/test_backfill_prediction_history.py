@@ -16,17 +16,17 @@ class BackfillBatchTests(unittest.TestCase):
     def test_run_batch_is_bounded_and_preserves_newest_first_order(self):
         runs = [(f"run-{i}", f"2026-12-{i:02d}") for i in range(1, 9)]
         self.assertEqual(
-            [run_id for run_id, _ in select_run_batch(runs, limit=3)],
+            [run_id for run_id, _ in select_run_batch(runs, set(), limit=3)],
             ["run-1", "run-2", "run-3"],
         )
         self.assertEqual(
-            [run_id for run_id, _ in select_run_batch(runs[3:], limit=3)],
+            [run_id for run_id, _ in select_run_batch(runs[3:], set(), limit=3)],
             ["run-4", "run-5", "run-6"],
         )
 
     def test_run_batch_rejects_non_positive_limit(self):
         with self.assertRaises(ValueError):
-            select_run_batch([("run-1", "2026-12-01")], limit=0)
+            select_run_batch([("run-1", "2026-12-01")], set(), limit=0)
 
 
 class BackfillValidationTests(unittest.TestCase):
