@@ -5,7 +5,9 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from targeted_market_refresh import apply_refresh_to_daily_sample, build_targeted_refresh
+from targeted_market_refresh import (
+    _daily_model_probabilities, apply_refresh_to_daily_sample, build_targeted_refresh,
+)
 
 
 class TargetedMarketRefreshTests(unittest.TestCase):
