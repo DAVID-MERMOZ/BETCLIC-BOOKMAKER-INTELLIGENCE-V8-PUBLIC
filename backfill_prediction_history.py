@@ -63,7 +63,7 @@ def gh(*args):
     env = os.environ.copy()
     env.setdefault("GH_TOKEN", env.get("PRIVATE_REPO_TOKEN", ""))
     result = subprocess.run(["gh", *args], check=True, text=True,
-                            capture_output=True, env=env)
+                            capture_output=True, env=env, timeout=60)
     return result.stdout
 
 
