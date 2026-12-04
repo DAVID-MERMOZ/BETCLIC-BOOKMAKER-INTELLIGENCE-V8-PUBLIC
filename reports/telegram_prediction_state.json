@@ -1,20 +1,5 @@
 {
-  "pending": {
-    "todays_sample_predictions.csv": {
-      "attempting_parts": [],
-      "revision": true,
-      "row_signatures": {
-        "0ba461fe3c09d66b7368fe87c1cc9bc84879d9d135094c4e8a6f029f2504f59a": "1b4ccc163fb8c83ec61f2799e2820817f1e0bb634425caa816b842e0ab7ecaf1",
-        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "09b7770239481516036f271b0091d85a176eb308d977104da172fb294661d2d0"
-      },
-      "sent_parts": [
-        0
-      ],
-      "signature": "81806707365050ef3aca642b8b797104ab38708102c353115d0a692705d00f46",
-      "total_parts": 1,
-      "uncertain_parts": []
-    }
-  },
+  "pending": {},
   "quarantined": [
     {
       "quarantined_at_utc": "2026-12-04T15:39:16.980888+00:00",
@@ -39,7 +24,7 @@
       "match_count": 38,
       "predictions": {
         "0406762f28bd49872c17c5cdce31943fdfc025c0fb9eb2f35e92bf2b9e568201": "ae6b21a55e29afa0b029b6f28159331008f1dafcaf7820b4f503ead9bf7a717a",
-        "0ba461fe3c09d66b7368fe87c1cc9bc84879d9d135094c4e8a6f029f2504f59a": "41f93ae9366fd819b3523490771f28d14152a41a3e92d52a64ec8ec533c0f6d5",
+        "0ba461fe3c09d66b7368fe87c1cc9bc84879d9d135094c4e8a6f029f2504f59a": "1b4ccc163fb8c83ec61f2799e2820817f1e0bb634425caa816b842e0ab7ecaf1",
         "19f454374859dd2b104e62a3cf527c0478ac9da6496ca7e20c12d05ca1d4a897": "77a3d0fed71b7e9e72566c1b9d51069deed69906585a13ab69727bed425f9c20",
         "1bfc49daa8f34c44adfae18b01f70bb0f090e39f6e88d94814186c960c018df3": "c2f4f6c84b97d7adfb824a6d7351585b3a6302877c613bdd8c51c7463a7877c5",
         "1e921c2ea46c3db48d7832aa1c7414728ef25d6dc11ee8999860d83f81fbe583": "6ae1fcc84c9cd99fcf7b3b785ef8068f7036c5371daeaa34d0c9cea3bddd4efd",
@@ -63,7 +48,7 @@
         "93a36ec65cbfcb1ae60b761cef4ea4ea8bf56d833f156b8b2fb96a19594f224b": "22942ff4625045fe222a812d200d7551768cdeae8ccc9fa0672f772ec4b3b6cc",
         "a24bf2e13e289c4ffc97b17fe9df5be77a185530cf53cdeea683cdf46cefa753": "74faa16559755b08b9f01a396b56010ae0f1c8823826ce37b4a4cae107c69b37",
         "aaaf401141520a63eb1de2f326ded3ec6a035dfda365e1161915d8eb0da77b4b": "98b84e45c596ccc5deccd0c8b4334ac5f7dfdb0fcd3aeeda40212b8e7bca7d4b",
-        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "eccec17ed508a9104be3f7cfd3db17db6dc2fef3de52d91db4594fc07789b745",
+        "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "09b7770239481516036f271b0091d85a176eb308d977104da172fb294661d2d0",
         "b0aba8ce07f676539ea553656fad0b04cf8c8ab94f773dc5122d49a856471f64": "f26d881c05ac2fdd8f7a75844d4a5107a05ba836b00c2c3dadf74d03cb89f2e7",
         "b389fa2d74da3fcb8b44b7d7ef319a7ae9f97c576ff2940e172851fb1c4c6c88": "00fdce33bb0a0ada1d48521debbffe873f21f9a70fb1b3ca3f4acb27e93bc33a",
         "beb4847ab5c153235c139cca0f78a749148afa231d2dc4fa475c6f0e09f6dae1": "8b4c347eb5cb2500ecacf7de2b9ddaa60d070e2d1618b79aeb0c9f2f49a3177a",
@@ -77,7 +62,7 @@
         "f73fd91bbbefe79c50b1360f489f5183a5698bb89f2e8f3c45a9305845b4f6ea": "e6478f7b84338da6bbf8c1991ed3706d645626e0976894b3a2e2af028e098b0c",
         "f833b3cf0f886a662d7c4c33f3adb8163deef59a195d71f9d25336518bab1fd2": "d4eac54f26adbe9b426a1439d74e54cc8c5aee1bb78c2b1d6ad221a81d44ba7c"
       },
-      "sent_at_utc": "2026-12-04T17:57:59.126389+00:00"
+      "sent_at_utc": "2026-12-04T18:07:06.226096+00:00"
     }
   },
   "version": 3
