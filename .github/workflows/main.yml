@@ -433,6 +433,34 @@ jobs:
       - name: Evaluer les predictions historiques pre-match (lecture seule)
         run: python prediction_history_evaluation.py
 
+      - name: Fusionner la derniere sauvegarde privee avant persistance
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/betclic-latest-private
+          gh release download betclic-db-latest \
+            --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
+            --pattern "betclic_history.db.gz" \
+            --dir /tmp/betclic-latest-private
+          gzip -t /tmp/betclic-latest-private/betclic_history.db.gz
+          gzip -dc /tmp/betclic-latest-private/betclic_history.db.gz > /tmp/betclic-latest-private/betclic_latest.db
+          python merge_database.py /tmp/betclic-latest-private/betclic_latest.db
+          rm -rf /tmp/betclic-latest-private
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          path = Path("data/betclic_history.db")
+          with sqlite3.connect(path) as conn:
+              result = conn.execute("PRAGMA quick_check").fetchone()[0]
+              assert result == "ok", result
+              tables = {row[0] for row in conn.execute(
+                  "SELECT name FROM sqlite_master WHERE type='table'")}
+              assert "prediction_history" in tables
+              assert "validated_match_links" in tables
+          print("FUSION FINALE AVANT SAUVEGARDE : SQLITE OK")
+          PY
+
       - name: Sauvegarder durablement la base privee avec les resultats confirmes
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
