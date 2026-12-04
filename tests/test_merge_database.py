@@ -78,6 +78,47 @@ class MergeDatabaseCheckpointTests(unittest.TestCase):
             self.assertEqual(rows, [("artifact-1", 20, 18)])
 
 
+    def test_feedback_metadata_scan_checkpoints_survive_database_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            local = Path(directory) / "local.db"
+            remote = Path(directory) / "remote.db"
+            sqlite3.connect(local).close()
+            with sqlite3.connect(remote) as conn:
+                conn.execute("""
+                    CREATE TABLE prediction_feedback_metadata_artifacts (
+                        artifact_id TEXT PRIMARY KEY, run_id TEXT NOT NULL,
+                        processed_at_utc TEXT NOT NULL, updated_rows INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO prediction_feedback_metadata_artifacts
+                    VALUES ('artifact-1', 'run-1', '2026-12-04T00:00:00Z', 0)
+                """)
+                conn.execute("""
+                    CREATE TABLE prediction_feedback_metadata_scanned_runs (
+                        run_id TEXT PRIMARY KEY, scanned_at_utc TEXT NOT NULL,
+                        relevant_artifact_count INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO prediction_feedback_metadata_scanned_runs
+                    VALUES ('run-1', '2026-12-04T00:00:00Z', 1)
+                """)
+            with patch.object(merge_database, "LOCAL_DB", local):
+                merge_database.merge_databases(remote)
+                merge_database.merge_databases(remote)
+            with sqlite3.connect(local) as conn:
+                artifacts = conn.execute("""
+                    SELECT artifact_id, run_id FROM prediction_feedback_metadata_artifacts
+                """).fetchall()
+                runs = conn.execute("""
+                    SELECT run_id, relevant_artifact_count
+                    FROM prediction_feedback_metadata_scanned_runs
+                """).fetchall()
+            self.assertEqual(artifacts, [("artifact-1", "run-1")])
+            self.assertEqual(runs, [("run-1", 1)])
+
+
     def test_confirmed_match_links_are_preserved_and_conflicts_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             local = Path(directory) / "local.db"
