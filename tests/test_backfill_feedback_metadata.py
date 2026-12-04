@@ -8,6 +8,7 @@ from backfill_feedback_metadata import (
     mark_run_scanned,
     scanned_run_ids,
     unscanned_runs,
+    select_run_batch,
 )
 
 
@@ -37,6 +38,19 @@ class FeedbackMetadataRunCheckpointTests(unittest.TestCase):
             unscanned_runs(runs, {"run-1"}),
             [("run-2", "2026-12-04")],
         )
+
+
+    def test_run_batch_is_bounded_and_remaining_runs_stay_pending(self):
+        runs = [(f"run-{i}", f"2026-12-{i:02d}") for i in range(1, 7)]
+        first_batch = select_run_batch(runs, {"run-1"}, limit=2)
+        self.assertEqual([row[0] for row in first_batch], ["run-2", "run-3"])
+        seen_after_first = {"run-1", *(row[0] for row in first_batch)}
+        second_batch = select_run_batch(runs, seen_after_first, limit=2)
+        self.assertEqual([row[0] for row in second_batch], ["run-4", "run-5"])
+
+    def test_run_batch_rejects_non_positive_limit(self):
+        with self.assertRaises(ValueError):
+            select_run_batch([("run-1", "2026-12-01")], set(), limit=0)
 
     def test_mark_run_scanned_is_durable_and_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
