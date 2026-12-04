@@ -1,5 +1,5 @@
 import unittest
-from baseline_market_evaluation import classify_selection, fair_probs, score_metrics, split_teams
+from baseline_market_evaluation import classify_selection, fair_probs, score_metrics, split_teams, validate_probability_map
 
 
 class BaselineMarketTests(unittest.TestCase):
@@ -18,6 +18,16 @@ class BaselineMarketTests(unittest.TestCase):
     def test_probabilities_sum_to_one(self):
         probs = fair_probs({"HOME": 2.0, "DRAW": 3.0, "AWAY": 4.0})
         self.assertAlmostEqual(sum(probs.values()), 1.0)
+
+    def test_probability_validator_normalizes_six_decimal_csv_rounding(self):
+        probs = validate_probability_map({
+            "HOME": "0.118608", "DRAW": "0.281615", "AWAY": "0.599778",
+        })
+        self.assertAlmostEqual(sum(probs.values()), 1.0, places=12)
+
+    def test_probability_validator_still_rejects_material_sum_error(self):
+        with self.assertRaises(ValueError):
+            validate_probability_map({"HOME": 0.2, "DRAW": 0.2, "AWAY": 0.2})
 
     def test_metrics(self):
         rows = [{"outcome": "HOME", "probs": {"HOME": .7, "DRAW": .2, "AWAY": .1}}]
