@@ -652,6 +652,14 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(len(after["quarantined"]), 1)
         self.assertEqual(attempts, ["part-1", "part-2"])
 
+    def test_validation_registry_sync_is_bounded_and_nonblocking(self):
+        workflow = Path(".github/workflows/main.yml").read_text(encoding="utf-8")
+        marker = "      - name: Construire et synchroniser les candidats de validation"
+        self.assertIn(marker, workflow)
+        block = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("timeout-minutes: 8", block)
+        self.assertIn("continue-on-error: true", block)
+
     def test_betclic_collection_is_bounded_and_nonblocking_on_provider_failure(self):
         workflow = Path(".github/workflows/main.yml").read_text(encoding="utf-8")
         marker = "      - name: Executer la collecte Betclic"
