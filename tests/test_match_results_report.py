@@ -43,6 +43,18 @@ class MatchReportTests(unittest.TestCase):
                 self.assertEqual(norm(short_name), norm(canonical_name))
                 self.assertEqual(similarity(short_name, canonical_name), 1.0)
 
+    def test_audited_exact_provider_variants_normalize(self):
+        aliases = [
+            ("Real Sociedad", "Real Sociedad de Fútbol"),
+            ("Remo", "Remo - PA"),
+            ("Corinthians", "Corinthians - SP"),
+            ("Al Wahda Abu Dhabi", "Al Wahda(UAE)"),
+        ]
+        for short_name, provider_name in aliases:
+            with self.subTest(short_name=short_name):
+                self.assertEqual(norm(short_name), norm(provider_name))
+                self.assertEqual(similarity(short_name, provider_name), 1.0)
+
     def test_aliases_are_exact_not_partial(self):
         self.assertNotEqual(norm("QPR United"), norm("Queens Park Rangers"))
         self.assertNotEqual(norm("Naples United"), norm("SSC Napoli"))
