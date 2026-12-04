@@ -26,6 +26,8 @@ COUNT_FIELDS = (
     "confirmed_matches_with_valid_prematch_prediction",
     "evaluated_prediction_snapshots",
     "unique_matches_with_evaluated_prediction",
+    "prematch_matches_kickoff_passed_without_confirmed_result",
+    "future_matches_with_valid_prematch_prediction",
 )
 
 
@@ -66,12 +68,18 @@ def ensure_schema(conn):
             confirmed_matches_with_prediction INTEGER NOT NULL,
             confirmed_matches_with_valid_prematch_prediction INTEGER NOT NULL,
             evaluated_prediction_snapshots INTEGER NOT NULL,
-            unique_matches_with_evaluated_prediction INTEGER NOT NULL
+            unique_matches_with_evaluated_prediction INTEGER NOT NULL,
+            prematch_matches_kickoff_passed_without_confirmed_result INTEGER,
+            future_matches_with_valid_prematch_prediction INTEGER
         )
     """)
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(history_growth_snapshots)")}
+    for name in COUNT_FIELDS:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE history_growth_snapshots ADD COLUMN {name} INTEGER")
 
 
-def collect_metrics(conn):
+def collect_metrics(conn, as_of=None):
     conn.row_factory = sqlite3.Row
     tables = {r["name"] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -123,13 +131,18 @@ def collect_metrics(conn):
     metrics["prediction_snapshots"] = len(predictions)
     prediction_ids = {str(r["match_id"]) for r in predictions}
     valid_prematch_ids = set()
+    valid_prematch_kickoffs = {}
     evaluated_ids = set()
     evaluated_rows = 0
     for row in predictions:
         generated = _utc(row["generated_at_utc"])
         kickoff = _utc(row["kickoff_utc"])
+        match_id = str(row["match_id"])
         if generated and kickoff and generated < kickoff and _valid_probabilities(row):
-            valid_prematch_ids.add(str(row["match_id"]))
+            valid_prematch_ids.add(match_id)
+            valid_prematch_kickoffs[match_id] = max(
+                kickoff, valid_prematch_kickoffs.get(match_id, kickoff))
+
         if row["actual_outcome"] is not None:
             evaluated_rows += 1
             evaluated_ids.add(str(row["match_id"]))
@@ -141,6 +154,18 @@ def collect_metrics(conn):
         confirmed_ids & valid_prematch_ids)
     metrics["evaluated_prediction_snapshots"] = evaluated_rows
     metrics["unique_matches_with_evaluated_prediction"] = len(evaluated_ids)
+    as_of_utc = _utc(as_of or datetime.now(timezone.utc).isoformat())
+    if as_of_utc is None:
+        raise ValueError("Horodatage as_of invalide.")
+    metrics["prematch_matches_kickoff_passed_without_confirmed_result"] = len({
+        match_id for match_id in valid_prematch_ids
+        if valid_prematch_kickoffs[match_id] < as_of_utc
+        and match_id not in confirmed_ids
+    })
+    metrics["future_matches_with_valid_prematch_prediction"] = len({
+        match_id for match_id in valid_prematch_ids
+        if valid_prematch_kickoffs[match_id] >= as_of_utc
+    })
     return metrics
 
 
@@ -155,7 +180,9 @@ def record_snapshot(conn, run_id, generated_at, metrics):
                confirmed_matches_with_prediction,
                confirmed_matches_with_valid_prematch_prediction,
                evaluated_prediction_snapshots,
-               unique_matches_with_evaluated_prediction
+               unique_matches_with_evaluated_prediction,
+               prematch_matches_kickoff_passed_without_confirmed_result,
+               future_matches_with_valid_prematch_prediction
         FROM history_growth_snapshots
         WHERE workflow_run_id<>?
         ORDER BY generated_at_utc DESC LIMIT 1
@@ -171,7 +198,8 @@ def record_snapshot(conn, run_id, generated_at, metrics):
     delta = {}
     if previous:
         for index, name in enumerate(COUNT_FIELDS, start=1):
-            delta[name] = int(metrics[name]) - int(previous[index])
+            delta[name] = (int(metrics[name]) - int(previous[index])
+                           if previous[index] is not None else None)
     else:
         delta = {name: None for name in COUNT_FIELDS}
     return {
@@ -187,6 +215,14 @@ def record_snapshot(conn, run_id, generated_at, metrics):
             "current": int(metrics["confirmed_matches_with_valid_prematch_prediction"]),
             "remaining": max(0, 2000 - int(
                 metrics["confirmed_matches_with_valid_prematch_prediction"])),
+        },
+        "result_recovery_backlog": {
+            "definition": "pre-match prediction exists; kickoff passed; no human-confirmed result link",
+            "matches_awaiting_result_confirmation": int(
+                metrics["prematch_matches_kickoff_passed_without_confirmed_result"]),
+            "upcoming_matches_with_valid_prematch_prediction": int(
+                metrics["future_matches_with_valid_prematch_prediction"]),
+            "warning": "Kickoff passed does not prove the fixture finished; never auto-confirm from this count.",
         },
         "integrity": "aggregate_counts_only",
     }
