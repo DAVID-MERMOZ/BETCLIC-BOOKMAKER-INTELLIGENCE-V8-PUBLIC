@@ -1,9 +1,7 @@
 {
   "pending": {
     "todays_sample_predictions.csv": {
-      "attempting_parts": [
-        0
-      ],
+      "attempting_parts": [],
       "revision": true,
       "row_signatures": {
         "0ba461fe3c09d66b7368fe87c1cc9bc84879d9d135094c4e8a6f029f2504f59a": "41f93ae9366fd819b3523490771f28d14152a41a3e92d52a64ec8ec533c0f6d5",
@@ -12,7 +10,9 @@
         "ad098c22decab528cda9b6d895af727abeac89ea9e0d3e4cc32dad8baba0c7dd": "eccec17ed508a9104be3f7cfd3db17db6dc2fef3de52d91db4594fc07789b745",
         "ded702daff090f2f4cabcfa9996e4f861e423d375dce6eaf90be886c5b5ca105": "838b5d182a71601d550111215d308d4316b40f91908a7e600ae6fb3bbe851b02"
       },
-      "sent_parts": [],
+      "sent_parts": [
+        0
+      ],
       "signature": "d71fc9758b778083e4339e4da47d471a84c13f075dec455a207e485fc00c8b27",
       "total_parts": 2,
       "uncertain_parts": []
