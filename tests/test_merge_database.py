@@ -78,6 +78,32 @@ class MergeDatabaseCheckpointTests(unittest.TestCase):
             self.assertEqual(rows, [("artifact-1", 20, 18)])
 
 
+    def test_prediction_backfill_run_checkpoints_survive_database_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            local = Path(directory) / "local.db"
+            remote = Path(directory) / "remote.db"
+            sqlite3.connect(local).close()
+            with sqlite3.connect(remote) as conn:
+                conn.execute("""
+                    CREATE TABLE prediction_backfill_scanned_runs (
+                        run_id TEXT PRIMARY KEY, scanned_at_utc TEXT NOT NULL,
+                        artifact_count INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                conn.execute("""
+                    INSERT INTO prediction_backfill_scanned_runs
+                    VALUES ('run-1', '2026-12-04T00:00:00Z', 2)
+                """)
+            with patch.object(merge_database, "LOCAL_DB", local):
+                merge_database.merge_databases(remote)
+                merge_database.merge_databases(remote)
+            with sqlite3.connect(local) as conn:
+                rows = conn.execute("""
+                    SELECT run_id, artifact_count FROM prediction_backfill_scanned_runs
+                """).fetchall()
+            self.assertEqual(rows, [("run-1", 2)])
+
+
     def test_feedback_metadata_scan_checkpoints_survive_database_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             local = Path(directory) / "local.db"
