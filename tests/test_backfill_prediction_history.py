@@ -7,7 +7,8 @@ from unittest.mock import patch
 from backfill_prediction_history import (
     admissible_row, audit_existing_database, audit_name_date_crosswalk,
     effective_generated_at, ensure_backfill_checkpoint, load_processed_artifact_ids,
-    mark_artifact_processed, select_run_batch,
+    mark_artifact_processed, select_run_batch, load_scanned_run_ids,
+    mark_run_scanned,
 )
 
 
@@ -130,6 +131,19 @@ class BackfillDatabaseAuditTests(unittest.TestCase):
 
 
 class BackfillCheckpointTests(unittest.TestCase):
+    def test_completed_runs_are_checkpointed_and_batch_advances(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "history.db"
+            ensure_backfill_checkpoint(db_path)
+            self.assertEqual(load_scanned_run_ids(db_path), set())
+            mark_run_scanned("run-1", 2, db_path)
+            mark_run_scanned("run-1", 2, db_path)
+            self.assertEqual(load_scanned_run_ids(db_path), {"run-1"})
+            runs = [(f"run-{i}", f"2026-12-{i:02d}") for i in range(1, 9)]
+            selected = select_run_batch(runs, load_scanned_run_ids(db_path), limit=3)
+            self.assertEqual([run_id for run_id, _ in selected],
+                             ["run-2", "run-3", "run-4"])
+
     def test_completed_artifacts_are_checkpointed_and_not_reprocessed(self):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "history.db"
