@@ -168,8 +168,9 @@ def collect(days_back=365, db_path=DB_PATH, max_days_per_run=8):
             # Ne pas checkpoint une date incomplete; laisser le pipeline continuer.
             failed_days.append(day_key)
             print(f"SportScore indisponible le {day_key}: {type(exc).__name__}: {exc}")
-            print("Backfill interrompu proprement; les dates manquantes seront retentees au prochain run.")
-            break
+            print("Date non checkpointée; passage aux dates suivantes. Elle sera retentée au prochain run.")
+            cursor += timedelta(days=1)
+            continue
         api_count += 1
         day_rows = {}
         day_rejected = 0
