@@ -27,7 +27,7 @@ on:
 
 concurrency:
   group: betclic-prediction-pipeline
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
