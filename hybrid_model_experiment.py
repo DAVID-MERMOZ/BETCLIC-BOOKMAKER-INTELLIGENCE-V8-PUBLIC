@@ -1,17 +1,33 @@
 """Validation chronologique d'un ajout progressif de la forme au marché."""
 from __future__ import annotations
 import json, math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from baseline_market_evaluation import CLASSES, build_dataset, score_metrics
+from baseline_market_evaluation import CLASSES, build_dataset, parse_utc, score_metrics
 from team_form_model_experiment import build_team_dataset
 
 OUT=Path("reports/hybrid_market_form_experiment.json")
 MIN_TRAIN=18
 WEIGHTS=(0.05,0.10,0.15,0.20,0.30,0.40,0.50)
+
+def chronological_training_rows(joined, test):
+    """Use only labels known before the test market snapshot.
+
+    A three-hour embargo before the market snapshot is retained as a
+    conservative proxy for result publication. If the snapshot timestamp is
+    missing, use kickoff minus three hours (never plain kickoff); if neither
+    timestamp is available, fail closed and return no training rows.
+    """
+    market_at = parse_utc(test.get("market_snapshot_utc"))
+    reference = market_at or test.get("kickoff")
+    if reference is None:
+        return []
+    cutoff = reference - timedelta(hours=3)
+    return [row for row in joined if row["kickoff"] < cutoff]
+
 
 def make_model():
     return Pipeline([("scale",StandardScaler()),
@@ -26,7 +42,8 @@ def run():
         m=markets.get(str(t["match_id"]))
         if m and m["outcome"]==t["outcome"]:
             joined.append({"id":str(t["match_id"]),"kickoff":t["kickoff"],
-              "outcome":t["outcome"],"features":t["features"],"market":m["probs"]})
+              "outcome":t["outcome"],"features":t["features"],"market":m["probs"],
+              "market_snapshot_utc":m["market_snapshot_utc"]})
     joined.sort(key=lambda x:(x["kickoff"],x["id"]))
     result={"generated_at_utc":datetime.now(timezone.utc).isoformat(),
       "status":"INSUFFICIENT_PAIRED_SAMPLES","paired_n":len(joined),
@@ -40,7 +57,8 @@ def run():
     market_preds=[]
     team_preds=[]
     for i in range(MIN_TRAIN,len(joined)):
-        train,test=joined[:i],joined[i]
+        test=joined[i]
+        train=chronological_training_rows(joined,test)
         if {r["outcome"] for r in train}!=set(CLASSES): continue
         model=make_model()
         model.fit([r["features"] for r in train],[r["outcome"] for r in train])
