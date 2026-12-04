@@ -39,7 +39,8 @@ def run():
         m=markets.get(str(t["match_id"]))
         if m and m["outcome"]==t["outcome"]:
             joined.append({"id":str(t["match_id"]),"kickoff":t["kickoff"],
-              "outcome":t["outcome"],"features":t["features"],"market":m["probs"],\n              "market_snapshot_utc":m["market_snapshot_utc"]})
+              "outcome":t["outcome"],"features":t["features"],"market":m["probs"],
+              "market_snapshot_utc":m["market_snapshot_utc"]})
     joined.sort(key=lambda x:(x["kickoff"],x["id"]))
     result={"generated_at_utc":datetime.now(timezone.utc).isoformat(),
       "status":"INSUFFICIENT_PAIRED_SAMPLES","paired_n":len(joined),
@@ -53,7 +54,8 @@ def run():
     market_preds=[]
     team_preds=[]
     for i in range(MIN_TRAIN,len(joined)):
-        test=joined[i]\n        train=chronological_training_rows(joined,test)
+        test=joined[i]
+        train=chronological_training_rows(joined,test)
         if {r["outcome"] for r in train}!=set(CLASSES): continue
         model=make_model()
         model.fit([r["features"] for r in train],[r["outcome"] for r in train])
