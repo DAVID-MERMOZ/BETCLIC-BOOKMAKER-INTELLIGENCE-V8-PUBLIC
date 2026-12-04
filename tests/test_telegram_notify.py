@@ -677,7 +677,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
                           if line.startswith("  cancel-in-progress:"))
             configurations.append((group, cancel))
 
-        self.assertEqual(configurations[0], ("betclic-prediction-pipeline", "true"))
+        self.assertEqual(configurations[0], ("betclic-prediction-pipeline", "false"))
         self.assertEqual(configurations[1], ("betclic-pilot-validation", "false"))
         self.assertNotEqual(configurations[0][0], configurations[1][0])
 
