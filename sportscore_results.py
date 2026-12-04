@@ -149,8 +149,9 @@ def collect(days_back=365, db_path=DB_PATH, max_days_per_run=8):
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=days_back)
     rows, api_count, rejected, skipped_days, failed_days = {}, 0, 0, 0, []
+    attempted_days = 0
     cursor = start
-    while cursor <= today and api_count < max_days_per_run:
+    while cursor <= today and attempted_days < max_days_per_run:
         day_key = cursor.isoformat()
         with sqlite3.connect(db_path) as conn:
             done = conn.execute(
@@ -162,6 +163,7 @@ def collect(days_back=365, db_path=DB_PATH, max_days_per_run=8):
             cursor += timedelta(days=1)
             continue
 
+        attempted_days += 1
         try:
             fixtures = fetch_day(cursor)
         except Exception as exc:
