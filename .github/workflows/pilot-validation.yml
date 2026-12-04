@@ -106,13 +106,10 @@ jobs:
         if: hashFiles('artifacts/team_form_model.joblib') != ''
         run: python targeted_market_refresh.py
 
-      - name: Notifier le nouvel echantillon de predictions sur Telegram
-        if: hashFiles('artifacts/team_form_model.joblib') != ''
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          PREDICTIONS_FILE: reports/todays_sample_predictions.csv
-          GITHUB_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python telegram_notify.py
+      - name: Bloquer les notifications du pilote experimental
+        if: always()
+        run: |
+          echo "PILOT_TELEGRAM_SKIPPED: le pilote reste experimental."
+          echo "Seul le pipeline principal peut notifier Telegram apres controles de validation."
 
       # Aucun rapport par match ni modele derive de la base privee n'est publie.
