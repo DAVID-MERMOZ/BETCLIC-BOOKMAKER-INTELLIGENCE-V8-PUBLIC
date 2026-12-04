@@ -398,15 +398,27 @@ jobs:
           gh repo clone DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 "$private_repo" -- --depth 1
           git -C "$private_repo" config user.name "BETCLIC backlog review workflow"
           git -C "$private_repo" config user.email "actions@users.noreply.github.com"
-          mkdir -p "$private_repo/reports"
-          cp reports/prediction_backlog_review.csv "$private_repo/reports/prediction_backlog_review.csv"
-          git -C "$private_repo" add reports/prediction_backlog_review.csv
-          if ! git -C "$private_repo" diff --cached --quiet; then
+          pushed=false
+          for attempt in 1 2 3 4; do
+            git -C "$private_repo" fetch origin main
+            git -C "$private_repo" reset --hard origin/main
+            mkdir -p "$private_repo/reports"
+            cp reports/prediction_backlog_review.csv "$private_repo/reports/prediction_backlog_review.csv"
+            git -C "$private_repo" add reports/prediction_backlog_review.csv
+            if git -C "$private_repo" diff --cached --quiet; then
+              echo "Backlog privé déjà à jour."
+              pushed=true
+              break
+            fi
             git -C "$private_repo" commit -m "Refresh private predicted-match result recovery queue"
-            git -C "$private_repo" push origin HEAD:main
-          else
-            echo "Backlog privé déjà à jour."
-          fi
+            if git -C "$private_repo" push origin HEAD:main; then
+              pushed=true
+              break
+            fi
+            echo "Push privé concurrent refusé; reprise depuis main (tentative $attempt)."
+            sleep "$attempt"
+          done
+          test "$pushed" = true || { echo "Impossible de synchroniser le backlog privé."; exit 1; }
 
       - name: Comparer les methodes de calibration sans promotion automatique
         run: python calibration_candidate_audit.py
