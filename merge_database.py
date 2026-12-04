@@ -266,7 +266,9 @@ def merge_validated_match_links(conn):
             "SELECT " + selected + " FROM main.validated_match_links WHERE candidate_id=?",
             (record["candidate_id"],)
         ).fetchone()
-        if by_candidate is not None and tuple(by_candidate) != tuple(row):
+        # linked_at is a local insertion timestamp, not part of the
+        # human-confirmed match identity; duplicate imports may differ only here.
+        if by_candidate is not None and tuple(by_candidate[:-1]) != tuple(row[:-1]):
             raise RuntimeError(
                 "Lien valide contradictoire pour candidate_id "
                 + str(record["candidate_id"])
