@@ -253,9 +253,23 @@ def build_targeted_refresh(db_path, changes_path, predictions_path, now=None):
 
 
 
+def _daily_probability_vector(values):
+    """Validate a CSV probability vector, correcting only six-decimal export drift.
+
+    CSV probabilities are serialized to six decimal places. Three independently
+    rounded values can therefore differ from 1 by up to 1.5e-6. Renormalize
+    only that tiny serialization error; reject materially invalid vectors.
+    """
+    parsed = {key: float(value) for key, value in values.items()}
+    total = sum(parsed.values())
+    if abs(total - 1.0) <= 2e-6 and total > 0.0 and total != 1.0:
+        parsed = {key: value / total for key, value in parsed.items()}
+    return validate_probability_map(parsed)
+
+
 def _daily_model_probabilities(row):
     """Return the exact feedback-calibrated model vector used by daily consensus."""
-    return validate_probability_map({
+    return _daily_probability_vector({
         "HOME": row.get("model_calibrated_prob_home") or row.get("model_raw_prob_home"),
         "DRAW": row.get("model_calibrated_prob_draw") or row.get("model_raw_prob_draw"),
         "AWAY": row.get("model_calibrated_prob_away") or row.get("model_raw_prob_away"),
@@ -263,7 +277,7 @@ def _daily_model_probabilities(row):
 
 
 def _daily_raw_model_probabilities(row):
-    return validate_probability_map({
+    return _daily_probability_vector({
         "HOME": row.get("model_raw_prob_home"),
         "DRAW": row.get("model_raw_prob_draw"),
         "AWAY": row.get("model_raw_prob_away"),
