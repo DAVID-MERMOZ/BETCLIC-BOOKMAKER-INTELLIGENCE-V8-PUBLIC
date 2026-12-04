@@ -372,7 +372,7 @@ def main():
         raise SystemExit("--apply requires BETCLIC_BACKFILL_APPROVED=YES")
     runs = list_runs()
     scanned = artifacts_seen = rows = inserted = skipped_checkpoint = 0
-    run_scan_errors = 0
+    run_scan_errors = artifact_download_errors = runs_checkpointed = 0
     details = []
     ensure_backfill_checkpoint()
     processed_artifacts = load_processed_artifact_ids()
@@ -415,11 +415,13 @@ def main():
                         details.append(result)
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
                     run_ok = False
+                    artifact_download_errors += 1
                     reason = "download_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "download_or_api_error"
                     print(f"ARTIFACT_SKIP run={run_id} artifact={artifact_id} reason={reason}")
             if run_ok:
                 mark_run_scanned(run_id, len(artifacts))
                 scanned_runs.add(str(run_id))
+                runs_checkpointed += 1
 
     audit = audit_existing_database(seen_keys)
     print("BACKFILL_DATABASE_AUDIT", audit)
@@ -432,8 +434,9 @@ def main():
         ),
         "selected_main_runs": len(selected_runs),
         "max_runs_per_execution": MAX_RUNS_PER_EXECUTION,
-        "successful_main_runs": scanned - run_scan_errors,
+        "successful_main_runs": runs_checkpointed,
         "run_scan_errors": run_scan_errors,
+        "artifact_download_errors": artifact_download_errors,
         "unexpired_artifacts_scanned": artifacts_seen,
         "artifacts_skipped_from_private_checkpoint": skipped_checkpoint,
         "eligible_pre_match_rows": rows,
