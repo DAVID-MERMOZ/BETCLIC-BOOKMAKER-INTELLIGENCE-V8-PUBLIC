@@ -15,6 +15,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+
+class TelegramDeliveryError(RuntimeError):
+    """Telegram failure classified by whether delivery may have occurred."""
+    def __init__(self, message, *, delivery_uncertain):
+        super().__init__(message)
+        self.delivery_uncertain = bool(delivery_uncertain)
+
+
 PREDICTIONS_PATH = Path(os.getenv("PREDICTIONS_FILE", "reports/team_form_predictions.csv"))
 OUTCOMES = {"HOME": "1", "DRAW": "N", "AWAY": "2"}
 LOCAL_TIMEZONE = "Africa/Douala"
@@ -250,7 +258,10 @@ def send_telegram(message, token, chat_id, opener=urlopen):
                 detail = ""
             detail = str(detail)[:300]
             suffix = f" — {detail}" if detail else ""
-            raise RuntimeError(f"Échec Telegram HTTP {exc.code}{suffix}.") from None
+            raise TelegramDeliveryError(
+                f"Échec Telegram HTTP {exc.code}{suffix}.",
+                delivery_uncertain=(exc.code >= 500 or exc.code in {408, 425}),
+            ) from None
         except URLError as exc:
             reason = exc.reason
             retryable = isinstance(reason, (socket.gaierror, ConnectionRefusedError))
@@ -263,17 +274,23 @@ def send_telegram(message, token, chat_id, opener=urlopen):
                 )
                 time.sleep(delay)
                 continue
-            raise RuntimeError(
+            raise TelegramDeliveryError(
                 f"Échec de connexion Telegram ({type(exc).__name__}; "
-                f"cause={type(reason).__name__})."
+                f"cause={type(reason).__name__}).",
+                delivery_uncertain=not isinstance(
+                    reason, (socket.gaierror, ConnectionRefusedError)
+                ),
             ) from None
         except TimeoutError as exc:
-            raise RuntimeError(
+            raise TelegramDeliveryError(
                 f"Échec de connexion Telegram ({type(exc).__name__}); "
-                "envoi non répété pour éviter un doublon potentiel."
+                "envoi non répété pour éviter un doublon potentiel.",
+                delivery_uncertain=True,
             ) from None
     if not result.get("ok"):
-        raise RuntimeError("Telegram a refusé le message.")
+        raise TelegramDeliveryError(
+            "Telegram a refusé le message.", delivery_uncertain=False
+        )
     return True
 
 

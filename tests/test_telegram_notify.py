@@ -705,5 +705,60 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertNotEqual(configurations[0][0], configurations[1][0])
 
 
+    def test_definite_telegram_failure_preserves_reference_and_retries(self):
+        from telegram_dedup import process_predictions
+
+        class DefiniteRejection(RuntimeError):
+            delivery_uncertain = False
+
+        attempts = []
+        def reject_once(message, token, chat_id):
+            attempts.append(message)
+            raise DefiniteRejection("Telegram explicitly rejected request")
+
+        with self.assertRaises(DefiniteRejection):
+            process_predictions(
+                self.rows, "token", "chat", "https://example.test/run",
+                "todays_sample_predictions.csv",
+                lambda rows, url, revision=False: ["first-message"],
+                reject_once, state_path=self.state_path, commit_to_git=False,
+            )
+
+        failed = json.loads(self.state_path.read_text(encoding="utf-8"))
+        pending = failed["pending"]["todays_sample_predictions.csv"]
+        self.assertEqual(pending["sent_parts"], [])
+        self.assertEqual(pending["uncertain_parts"], [])
+        self.assertEqual(pending["attempting_parts"], [])
+        self.assertFalse(failed["sources"])
+
+        retry_sender = Mock()
+        result = process_predictions(
+            self.rows, "token", "chat", "https://example.test/run",
+            "todays_sample_predictions.csv",
+            lambda rows, url, revision=False: ["first-message"],
+            retry_sender, state_path=self.state_path, commit_to_git=False,
+        )
+        self.assertEqual(result["status"], "FIRST_TABLE_SENT")
+        self.assertEqual(retry_sender.call_count, 1)
+        self.assertEqual(retry_sender.call_args.args[0], "first-message")
+        final = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertFalse(final["pending"])
+        self.assertEqual(len(final["sources"]["todays_sample_predictions.csv"]["predictions"]), 1)
+
+    def test_telegram_http_rejection_is_definite_but_server_error_is_ambiguous(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        from telegram_notify import send_telegram, TelegramDeliveryError
+
+        for status, expected_uncertain in ((400, False), (429, False), (500, True)):
+            error = HTTPError(
+                "https://api.telegram.org/botTOKEN/sendMessage",
+                status, "test", {}, BytesIO(b'{"description":"rejected"}')
+            )
+            with self.assertRaises(TelegramDeliveryError) as caught:
+                send_telegram("message", "TOKEN", "CHAT", opener=Mock(side_effect=error))
+            self.assertEqual(caught.exception.delivery_uncertain, expected_uncertain)
+
+
 if __name__ == "__main__":
     unittest.main()
