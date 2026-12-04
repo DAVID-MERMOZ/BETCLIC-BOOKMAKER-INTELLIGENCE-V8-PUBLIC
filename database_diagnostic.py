@@ -83,7 +83,6 @@ def main():
                 GROUP BY COALESCE(NULLIF(TRIM(market_name), ''), '(VIDE)')
                 ORDER BY COUNT(*) DESC, 1
             """).fetchall()
-            normalized_markets = [str(row[0]).casefold() for row in market_coverage]
             btts_markets = [
                 row[0] for row in market_coverage
                 if any(token in str(row[0]).casefold()
