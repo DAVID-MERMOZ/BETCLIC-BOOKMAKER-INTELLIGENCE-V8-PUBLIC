@@ -652,6 +652,13 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertEqual(len(after["quarantined"]), 1)
         self.assertEqual(attempts, ["part-1", "part-2"])
 
+    def test_daily_prediction_generation_has_a_runtime_bound(self):
+        workflow = Path(".github/workflows/main.yml").read_text(encoding="utf-8")
+        marker = "      - name: Generer le tableau quotidien unique pour Telegram"
+        self.assertIn(marker, workflow)
+        block = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("timeout-minutes: 8", block)
+
     def test_model_readiness_audit_is_bounded_and_nonblocking(self):
         workflow = Path(".github/workflows/main.yml").read_text(encoding="utf-8")
         marker = "      - name: Auditer les donnees disponibles pour le modele (lecture seule)"
