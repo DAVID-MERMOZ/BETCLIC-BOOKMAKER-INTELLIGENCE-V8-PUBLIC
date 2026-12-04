@@ -387,6 +387,27 @@ jobs:
           BETCLIC_RECONCILIATION_APPROVED: YES
         run: python reconcile_prediction_history.py --apply
 
+      - name: Construire et sauvegarder le backlog prive des predictions sans resultat confirme
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          python prediction_backlog_review.py
+          private_repo="$(mktemp -d)/private-validation"
+          gh repo clone DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 "$private_repo" -- --depth 1
+          git -C "$private_repo" config user.name "BETCLIC backlog review workflow"
+          git -C "$private_repo" config user.email "actions@users.noreply.github.com"
+          mkdir -p "$private_repo/reports"
+          cp reports/prediction_backlog_review.csv "$private_repo/reports/prediction_backlog_review.csv"
+          git -C "$private_repo" add reports/prediction_backlog_review.csv
+          if ! git -C "$private_repo" diff --cached --quiet; then
+            git -C "$private_repo" commit -m "Refresh private predicted-match result recovery queue"
+            git -C "$private_repo" push origin HEAD:main
+          else
+            echo "Backlog privé déjà à jour."
+          fi
+
       - name: Comparer les methodes de calibration sans promotion automatique
         run: python calibration_candidate_audit.py
 
