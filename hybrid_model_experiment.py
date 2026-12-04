@@ -16,13 +16,16 @@ WEIGHTS=(0.05,0.10,0.15,0.20,0.30,0.40,0.50)
 def chronological_training_rows(joined, test):
     """Use only labels known before the test market snapshot.
 
-    A three-hour embargo after prior kickoffs is retained as a conservative
-    proxy for match completion/result publication, matching the team-form OOF
-    pipeline. This also excludes simultaneous fixtures from one another.
+    A three-hour embargo before the market snapshot is retained as a
+    conservative proxy for result publication. If the snapshot timestamp is
+    missing, use kickoff minus three hours (never plain kickoff); if neither
+    timestamp is available, fail closed and return no training rows.
     """
     market_at = parse_utc(test.get("market_snapshot_utc"))
-    cutoff = (market_at - timedelta(hours=3)
-              if market_at is not None else test["kickoff"])
+    reference = market_at or test.get("kickoff")
+    if reference is None:
+        return []
+    cutoff = reference - timedelta(hours=3)
     return [row for row in joined if row["kickoff"] < cutoff]
 
 
