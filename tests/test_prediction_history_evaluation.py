@@ -80,6 +80,16 @@ class PredictionHistoryEvaluationTests(unittest.TestCase):
         self.assertEqual(raw["n_matches"], market["n_matches"])
         self.assertEqual(summary["selected_unique_matches"], 2)
 
+    def test_raw_and_calibrated_model_scores_are_reported_separately(self):
+        forecast = row(model=(0.8, 0.1, 0.1), raw_model=(0.6, 0.2, 0.2))
+        report, _ = build_report([forecast])
+        calibrated = next(item for item in report
+                          if item["evaluation_scope"] == "CALIBRATED_MODEL_LATEST_PREMATCH_ALL")
+        raw = next(item for item in report
+                   if item["evaluation_scope"] == "RAW_MODEL_LATEST_PREMATCH_ALL")
+        self.assertLess(float(calibrated["brier_score"]), float(raw["brier_score"]))
+        self.assertEqual(calibrated["n_matches"], raw["n_matches"])
+
     def test_metrics_are_calculated_on_unique_rows(self):
         metrics = score_metrics([row()])
         self.assertEqual(metrics["n"], 1)
