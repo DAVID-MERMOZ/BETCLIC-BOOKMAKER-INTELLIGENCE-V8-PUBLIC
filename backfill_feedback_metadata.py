@@ -140,7 +140,7 @@ def main():
     seen = processed_ids()
     seen_runs = scanned_run_ids()
     scanned = artifacts = updated = skipped = run_errors = 0
-    runs_skipped = 0
+    runs_skipped = len(seen_runs)
     with tempfile.TemporaryDirectory(prefix="betclic-feedback-metadata-") as tmp:
         root = Path(tmp)
         for run_id, _ in unscanned_runs(list_runs(), seen_runs):
@@ -181,7 +181,6 @@ def main():
             if run_ok:
                 mark_run_scanned(run_id, len(candidates))
                 seen_runs.add(str(run_id))
-    runs_skipped = len(seen_runs)
     with sqlite3.connect(DB_PATH) as conn:
         total = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
         rows = conn.execute("""
@@ -192,7 +191,8 @@ def main():
         integrity = conn.execute("PRAGMA quick_check").fetchone()[0]
     print("FEEDBACK_METADATA_BACKFILL", {
         "successful_runs_scanned": scanned, "runs_skipped_checkpoint": runs_skipped,
-        "run_scan_errors": run_errors, "artifacts_processed": artifacts,
+        "runs_checkpointed_total": len(seen_runs), "run_scan_errors": run_errors,
+        "artifacts_processed": artifacts,
         "artifacts_skipped_checkpoint": skipped, "rows_updated": updated,
         "prediction_snapshots": total, "status_counts": dict(rows),
         "sqlite_integrity": integrity,
