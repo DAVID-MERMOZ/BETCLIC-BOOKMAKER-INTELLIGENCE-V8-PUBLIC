@@ -138,6 +138,32 @@ def merge_backfill_artifact_checkpoints(conn):
     print("prediction_backfill_artifacts :", count)
 
 
+def merge_prediction_backfill_run_checkpoints(conn):
+    """Preserve completed-run cursors so bounded archive backfills advance."""
+    table = "prediction_backfill_scanned_runs"
+    if not table_exists(conn, "remote", table):
+        print(table, ": absente de la sauvegarde distante.")
+        return
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS main.prediction_backfill_scanned_runs (
+            run_id TEXT PRIMARY KEY,
+            scanned_at_utc TEXT NOT NULL,
+            artifact_count INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    conn.execute("""
+        INSERT OR IGNORE INTO main.prediction_backfill_scanned_runs (
+            run_id, scanned_at_utc, artifact_count
+        )
+        SELECT run_id, scanned_at_utc, artifact_count
+        FROM remote.prediction_backfill_scanned_runs
+    """)
+    count = conn.execute(
+        "SELECT COUNT(*) FROM main.prediction_backfill_scanned_runs"
+    ).fetchone()[0]
+    print(table, ":", count)
+
+
 def merge_feedback_metadata_checkpoints(conn):
     """Preserve calibration-provenance backfill progress across runner restores."""
     artifact_table = "prediction_feedback_metadata_artifacts"
@@ -288,6 +314,7 @@ def merge_databases(remote_path):
 
         merge_prediction_history(conn)
         merge_backfill_artifact_checkpoints(conn)
+        merge_prediction_backfill_run_checkpoints(conn)
         merge_feedback_metadata_checkpoints(conn)
         merge_validated_match_links(conn)
 
@@ -436,6 +463,7 @@ def merge_databases(remote_path):
             "matches", "odds_history", "odds_alerts", "provider_results",
             "provider_collection_days", "prediction_history",
             "prediction_backfill_artifacts",
+            "prediction_backfill_scanned_runs",
             "prediction_feedback_metadata_artifacts",
             "prediction_feedback_metadata_scanned_runs",
             "validated_match_links",
