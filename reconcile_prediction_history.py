@@ -5,6 +5,7 @@ Only unique, ordered home/away name + kickoff matches to canonical matches are
 considered. Only a single non-conflicting CONFIRMED score is applied.
 """
 import argparse
+from collections import Counter
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -79,6 +80,7 @@ def reconcile(db_path=DB_PATH, apply=False):
     # prevents a reused/stale Betclic ID from attaching a score to the wrong
     # canonical match. If metadata is absent, retain the exact-ID fallback.
     score_candidates = {}
+    confirmed_link_metadata = Counter()
     direct_id_links = 0
     fixture_bridge_links = 0
     ambiguous_confirmed_links = 0
@@ -90,6 +92,11 @@ def reconcile(db_path=DB_PATH, apply=False):
         link_date = row["betclic_date"] if "betclic_date" in row.keys() else ""
         link_home, link_away = split_teams(link_name or "")
         link_kickoff = parse_date(link_date)
+
+        if link_home and link_away and link_kickoff:
+            confirmed_link_metadata['with_fixture_metadata'] += 1
+        else:
+            confirmed_link_metadata['without_fixture_metadata'] += 1
 
         if link_home and link_away and link_kickoff:
             candidates = {}
@@ -184,19 +191,24 @@ def reconcile(db_path=DB_PATH, apply=False):
 
     mapped = {}
     ambiguous = invalid = no_candidate = no_confirmed_score = 0
+    prediction_diagnostics = Counter()
     for archive_id, fixtures in prediction_fixtures.items():
         if len(fixtures) != 1 or None in fixtures:
             ambiguous += 1
+            prediction_diagnostics['INVALID_OR_INCONSISTENT_ARCHIVE_FIXTURE'] += 1
             continue
         home, away, kickoff = next(iter(fixtures))
         candidates = {}
+        date_candidates = squad_candidates = similarity_candidates = 0
         for canonical_id, variants in canonical_by_id.items():
             for canonical_home, canonical_away, canonical_dt in variants:
                 delta = abs((kickoff - canonical_dt).total_seconds()) / 3600
                 if delta > MAX_DELTA_HOURS:
                     continue
+                date_candidates += 1
                 if not squad_compatible(home, canonical_home) or not squad_compatible(away, canonical_away):
                     continue
+                squad_candidates += 1
                 ordered = (
                     similarity(home, canonical_home) >= MIN_TEAM_SIMILARITY
                     and similarity(away, canonical_away) >= MIN_TEAM_SIMILARITY
@@ -206,6 +218,7 @@ def reconcile(db_path=DB_PATH, apply=False):
                     and similarity(away, canonical_home) >= MIN_TEAM_SIMILARITY
                 )
                 if ordered or reversed_order:
+                    similarity_candidates += 1
                     orientations = candidates.setdefault(canonical_id, set())
                     if ordered:
                         orientations.add("ordered")
@@ -214,15 +227,26 @@ def reconcile(db_path=DB_PATH, apply=False):
         if len(candidates) != 1:
             if candidates:
                 ambiguous += 1
+                prediction_diagnostics['MULTIPLE_CANONICAL_FIXTURES'] += 1
             else:
                 no_candidate += 1
+                if date_candidates == 0:
+                    prediction_diagnostics['NO_CANONICAL_FIXTURE_WITHIN_6H'] += 1
+                elif squad_candidates == 0:
+                    prediction_diagnostics['SQUAD_PROFILE_MISMATCH'] += 1
+                elif similarity_candidates == 0:
+                    prediction_diagnostics['TEAM_SIMILARITY_BELOW_95_PERCENT'] += 1
+                else:
+                    prediction_diagnostics['NO_UNIQUE_CANONICAL_MATCH'] += 1
             continue
         canonical_id, orientations = next(iter(candidates.items()))
         if len(orientations) != 1:
             ambiguous += 1
+            prediction_diagnostics['HOME_AWAY_ORIENTATION_AMBIGUOUS'] += 1
             continue
         if canonical_id not in scores:
             no_confirmed_score += 1
+            prediction_diagnostics['UNIQUE_CANONICAL_FIXTURE_WITHOUT_CONFIRMED_SCORE'] += 1
             continue
         canonical_score = scores[canonical_id]
         prediction_score = canonical_score[::-1] if "reversed" in orientations else canonical_score
@@ -298,6 +322,8 @@ def reconcile(db_path=DB_PATH, apply=False):
             conn.commit()
 
     result = {
+        "confirmed_link_fixture_metadata": dict(confirmed_link_metadata),
+        "prediction_match_diagnostics": dict(sorted(prediction_diagnostics.items())),
         "mode": "APPLY" if apply else "DRY_RUN",
         "pending_prediction_match_ids": len(prediction_fixtures),
         "unique_canonical_matches_with_confirmed_scores": len(scores),
