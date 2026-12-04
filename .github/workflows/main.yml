@@ -261,7 +261,7 @@ jobs:
             fi
 
             python match_validation_registry.py
-            cp reports/match_validation_registry.csv "$private_repo/reports/match_validation_registry.csv"
+            cp reports/match_validation_registry.csv /tmp/betclic-private-validation/reports/match_validation_registry.csv
             cp reports/unmatched_matches.csv "$private_repo/reports/unmatched_matches_audit.csv"
 
             git -C /tmp/betclic-private-validation add reports/match_validation_registry.csv reports/unmatched_matches_audit.csv
