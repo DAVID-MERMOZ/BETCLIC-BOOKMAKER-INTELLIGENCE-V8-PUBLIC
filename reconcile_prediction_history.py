@@ -92,24 +92,32 @@ def reconcile(db_path=DB_PATH, apply=False):
         link_kickoff = parse_date(link_date)
 
         if link_home and link_away and link_kickoff:
-            candidates = set()
+            candidates = {}
             for canonical_id, variants in canonical_by_id.items():
                 for canonical_home, canonical_away, canonical_dt in variants:
                     delta = abs((link_kickoff - canonical_dt).total_seconds()) / 3600
                     if delta > MAX_DELTA_HOURS:
                         continue
-                    if not squad_compatible(link_home, canonical_home):
+                    if not squad_compatible(link_home, canonical_home) or not squad_compatible(link_away, canonical_away):
                         continue
-                    if not squad_compatible(link_away, canonical_away):
-                        continue
-                    if similarity(link_home, canonical_home) < MIN_TEAM_SIMILARITY:
-                        continue
-                    if similarity(link_away, canonical_away) < MIN_TEAM_SIMILARITY:
-                        continue
-                    candidates.add(canonical_id)
+                    ordered = (
+                        similarity(link_home, canonical_home) >= MIN_TEAM_SIMILARITY
+                        and similarity(link_away, canonical_away) >= MIN_TEAM_SIMILARITY
+                    )
+                    reversed_order = (
+                        similarity(link_home, canonical_away) >= MIN_TEAM_SIMILARITY
+                        and similarity(link_away, canonical_home) >= MIN_TEAM_SIMILARITY
+                    )
+                    if ordered or reversed_order:
+                        orientations = candidates.setdefault(canonical_id, set())
+                        if ordered:
+                            orientations.add("ordered")
+                        if reversed_order:
+                            orientations.add("reversed")
 
-            # Count an ID match only when the ID's canonical fixture also
-            # passes the independent teams/date validation above.
+            # Allow provider home/away orientation to differ only when the
+            # ordered or reversed fixture is uniquely identified. Scores are
+            # converted to canonical orientation before conflict checks.
             if link_id in candidates:
                 direct_id_links += 1
             elif len(candidates) == 1:
@@ -119,15 +127,19 @@ def reconcile(db_path=DB_PATH, apply=False):
             else:
                 unmatched_confirmed_links += 1
         elif link_id in canonical_by_id:
-            candidates = {link_id}
+            candidates = {link_id: {"ordered"}}
             direct_id_links += 1
         else:
-            candidates = set()
+            candidates = {}
             unmatched_confirmed_links += 1
 
         if len(candidates) == 1:
-            canonical_id = next(iter(candidates))
-            score_candidates.setdefault(canonical_id, set()).add(score)
+            canonical_id, orientations = next(iter(candidates.items()))
+            if len(orientations) == 1:
+                canonical_score = score[::-1] if "reversed" in orientations else score
+                score_candidates.setdefault(canonical_id, set()).add(canonical_score)
+            else:
+                ambiguous_confirmed_links += 1
 
     # Conflicting confirmed scores remain excluded, including conflicts that
     # arrive through different legacy IDs which resolve to the same fixture.
@@ -143,7 +155,7 @@ def reconcile(db_path=DB_PATH, apply=False):
     # Direct fallback: some human-confirmed Betclic fixtures have complete
     # team/kickoff metadata but no canonical provider match row. Match those
     # predictions directly to the confirmed fixture, still requiring ordered
-    # teams, >=95% similarity, <=6h kickoff delta, and a unique score.
+    # teams in either home/away orientation, >=95% similarity, <=6h kickoff delta, and a unique score.
     # Duplicate provider links for the same teams/date/score collapse; score
     # conflicts for the same fixture remain excluded.
     direct_fixture_rows = []
@@ -177,7 +189,7 @@ def reconcile(db_path=DB_PATH, apply=False):
             ambiguous += 1
             continue
         home, away, kickoff = next(iter(fixtures))
-        candidates = set()
+        candidates = {}
         for canonical_id, variants in canonical_by_id.items():
             for canonical_home, canonical_away, canonical_dt in variants:
                 delta = abs((kickoff - canonical_dt).total_seconds()) / 3600
@@ -185,22 +197,36 @@ def reconcile(db_path=DB_PATH, apply=False):
                     continue
                 if not squad_compatible(home, canonical_home) or not squad_compatible(away, canonical_away):
                     continue
-                if similarity(home, canonical_home) < MIN_TEAM_SIMILARITY:
-                    continue
-                if similarity(away, canonical_away) < MIN_TEAM_SIMILARITY:
-                    continue
-                candidates.add(canonical_id)
+                ordered = (
+                    similarity(home, canonical_home) >= MIN_TEAM_SIMILARITY
+                    and similarity(away, canonical_away) >= MIN_TEAM_SIMILARITY
+                )
+                reversed_order = (
+                    similarity(home, canonical_away) >= MIN_TEAM_SIMILARITY
+                    and similarity(away, canonical_home) >= MIN_TEAM_SIMILARITY
+                )
+                if ordered or reversed_order:
+                    orientations = candidates.setdefault(canonical_id, set())
+                    if ordered:
+                        orientations.add("ordered")
+                    if reversed_order:
+                        orientations.add("reversed")
         if len(candidates) != 1:
             if candidates:
                 ambiguous += 1
             else:
                 no_candidate += 1
             continue
-        canonical_id = next(iter(candidates))
+        canonical_id, orientations = next(iter(candidates.items()))
+        if len(orientations) != 1:
+            ambiguous += 1
+            continue
         if canonical_id not in scores:
             no_confirmed_score += 1
             continue
-        mapped[archive_id] = (canonical_id, scores[canonical_id])
+        canonical_score = scores[canonical_id]
+        prediction_score = canonical_score[::-1] if "reversed" in orientations else canonical_score
+        mapped[archive_id] = (canonical_id, prediction_score)
 
     direct_fixture_mapped = 0
     direct_fixture_conflicts = 0
@@ -215,16 +241,23 @@ def reconcile(db_path=DB_PATH, apply=False):
                 continue
             if not squad_compatible(home, link_home) or not squad_compatible(away, link_away):
                 continue
-            if similarity(home, link_home) < MIN_TEAM_SIMILARITY:
+            ordered = (
+                similarity(home, link_home) >= MIN_TEAM_SIMILARITY
+                and similarity(away, link_away) >= MIN_TEAM_SIMILARITY
+            )
+            reversed_order = (
+                similarity(home, link_away) >= MIN_TEAM_SIMILARITY
+                and similarity(away, link_home) >= MIN_TEAM_SIMILARITY
+            )
+            if ordered == reversed_order:
+                # Reject no-match and cases where both orientations appear valid.
                 continue
-            if similarity(away, link_away) < MIN_TEAM_SIMILARITY:
-                continue
+            prediction_score = score[::-1] if reversed_order else score
             fixture_key = (
-                link_home.casefold().strip(),
-                link_away.casefold().strip(),
+                tuple(sorted((link_home.casefold().strip(), link_away.casefold().strip()))),
                 link_kickoff.date().isoformat(),
             )
-            fixture_score_map.setdefault(fixture_key, set()).add(score)
+            fixture_score_map.setdefault(fixture_key, set()).add(prediction_score)
 
         valid_fixtures = {
             key: next(iter(score_set))
@@ -282,7 +315,7 @@ def reconcile(db_path=DB_PATH, apply=False):
         "ambiguous_prediction_match_ids": ambiguous,
         "no_unique_canonical_candidate": no_candidate,
         "no_confirmed_score_for_unique_match": no_confirmed_score,
-        "policy": "UNIQUE_ORDERED_TEAMS_AND_KICKOFF_6H; CONFIRMED_UNCONFLICTED_SCORE_ONLY; NEVER_OVERWRITE",
+        "policy": "UNIQUE_ORDERED_OR_REVERSED_TEAMS_AND_KICKOFF_6H; SCORE_ORIENTATION_NORMALIZED; CONFIRMED_UNCONFLICTED_SCORE_ONLY; NEVER_OVERWRITE",
     }
     print("PREDICTION_RECONCILIATION_SUMMARY", result)
     return result

@@ -169,6 +169,45 @@ class PredictionReconciliationTests(unittest.TestCase):
         self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 0)
         self.assertEqual(result["ambiguous_prediction_match_ids"], 1)
 
+    def test_prediction_reversed_from_canonical_fixture_inverts_confirmed_score(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE prediction_history SET match_name='Chelsea - Arsenal'")
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["uniquely_mapped_prediction_match_ids"], 1)
+        with patch.dict("os.environ", {"BETCLIC_RECONCILIATION_APPROVED":"YES"}):
+            reconcile(self.db, apply=True)
+        with sqlite3.connect(self.db) as conn:
+            row = conn.execute("""
+                SELECT actual_outcome, actual_home_score, actual_away_score
+                FROM prediction_history
+            """).fetchone()
+        self.assertEqual(row, ("AWAY", 1, 2))
+
+    def test_direct_confirmed_fixture_reversed_orientation_inverts_score(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE prediction_history SET match_name='Chelsea - Arsenal'")
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_match TEXT")
+            conn.execute("ALTER TABLE validated_match_links ADD COLUMN betclic_date TEXT")
+            conn.execute("DELETE FROM matches")
+            conn.execute("DELETE FROM validated_match_links")
+            conn.execute("""
+                INSERT INTO validated_match_links
+                    (betclic_match_id, home_score, away_score, validation_status,
+                     betclic_match, betclic_date)
+                VALUES ('confirmed-link-only', 2, 1, 'CONFIRMED',
+                        'Arsenal - Chelsea', '2026-11-27T20:00:00Z')
+            """)
+        result = reconcile(self.db, apply=False)
+        self.assertEqual(result["direct_fixture_prediction_match_ids"], 1)
+        with patch.dict("os.environ", {"BETCLIC_RECONCILIATION_APPROVED":"YES"}):
+            reconcile(self.db, apply=True)
+        with sqlite3.connect(self.db) as conn:
+            row = conn.execute("""
+                SELECT actual_outcome, actual_home_score, actual_away_score
+                FROM prediction_history
+            """).fetchone()
+        self.assertEqual(row, ("AWAY", 1, 2))
+
 
 if __name__ == "__main__":
     unittest.main()
