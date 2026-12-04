@@ -116,18 +116,38 @@ class PredictionHistoryEvaluationTests(unittest.TestCase):
                     )
                 """)
                 conn.execute("""
-                    INSERT INTO prediction_history VALUES
+                    INSERT INTO prediction_history (
+                        id, workflow_run_id, match_id, match_name, generated_at_utc,
+                        kickoff_utc, prediction, prob_home, prob_draw, prob_away,
+                        model_raw_prob_home, model_raw_prob_draw, model_raw_prob_away,
+                        model_status, feedback_status, feedback_calibrator_created_at_utc,
+                        market_divergence_status, market_divergence_calibrator_created_at_utc,
+                        market_status, market_snapshot_utc, market_prob_home,
+                        market_prob_draw, market_prob_away, actual_outcome,
+                        actual_home_score, actual_away_score
+                    ) VALUES
                     (1,'r1','m1','A - B','2026-11-01T10:00:00Z',
-                     '2026-11-01T12:00:00Z','HOME',.6,.2,.2,
-                     'EXPERIMENTAL_NOT_VALIDATED','AVAILABLE',
-                     '2026-11-01T09:30:00Z',.5,.3,.2,'HOME',2,0)
+                     '2026-11-01T12:00:00Z','HOME',.6,.2,.2,.55,.25,.20,
+                     'EXPERIMENTAL_NOT_VALIDATED','FEEDBACK_DISABLED_NO_ROBUST_HOLDOUT_GAIN','',
+                     'MARKET_DIVERGENCE_NOT_PROMOTED','',
+                     'AVAILABLE','2026-11-01T09:30:00Z',.5,.3,.2,'HOME',2,0)
                 """)
                 conn.execute("""
-                    INSERT INTO prediction_history VALUES
+                    INSERT INTO prediction_history (
+                        id, workflow_run_id, match_id, match_name, generated_at_utc,
+                        kickoff_utc, prediction, prob_home, prob_draw, prob_away,
+                        model_raw_prob_home, model_raw_prob_draw, model_raw_prob_away,
+                        model_status, feedback_status, feedback_calibrator_created_at_utc,
+                        market_divergence_status, market_divergence_calibrator_created_at_utc,
+                        market_status, market_snapshot_utc, market_prob_home,
+                        market_prob_draw, market_prob_away, actual_outcome,
+                        actual_home_score, actual_away_score
+                    ) VALUES
                     (2,'r2','m2','C - D','2026-11-01T10:00:00Z',
-                     '2026-11-01T12:00:00Z','AWAY',.2,.2,.6,
-                     'EXPERIMENTAL_NOT_VALIDATED','AVAILABLE',
-                     '2026-11-01T09:30:00Z',.3,.3,.4,NULL,NULL,NULL)
+                     '2026-11-01T12:00:00Z','AWAY',.2,.2,.6,.25,.25,.50,
+                     'EXPERIMENTAL_NOT_VALIDATED','FEEDBACK_DISABLED_NO_ROBUST_HOLDOUT_GAIN','',
+                     'MARKET_DIVERGENCE_NOT_PROMOTED','',
+                     'AVAILABLE','2026-11-01T09:30:00Z',.3,.3,.4,NULL,NULL,NULL)
                 """)
                 conn.commit()
 
