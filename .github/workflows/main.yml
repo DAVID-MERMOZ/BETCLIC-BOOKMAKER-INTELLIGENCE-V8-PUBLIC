@@ -430,6 +430,7 @@ jobs:
       # persistance des calibrateurs validés de cette exécution. Elles utilisent
       # ainsi le calibrateur le plus récent disponible et les cotes déjà collectées.
       - name: Generer le tableau quotidien unique pour Telegram
+        timeout-minutes: 8
         run: python daily_fixture_sample.py
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
