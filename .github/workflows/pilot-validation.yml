@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: betclic-prediction-pipeline
+  group: betclic-pilot-validation
   cancel-in-progress: false
 
 permissions:
