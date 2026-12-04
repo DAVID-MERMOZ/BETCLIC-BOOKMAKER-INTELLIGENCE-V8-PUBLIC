@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from targeted_market_refresh import (
-    _daily_model_probabilities, apply_refresh_to_daily_sample, build_targeted_refresh,
+    _daily_model_probabilities, _daily_raw_model_probabilities, apply_refresh_to_daily_sample, build_targeted_refresh,
 )
 
 
@@ -101,6 +101,25 @@ class TargetedMarketRefreshTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_daily_raw_probabilities_normalize_six_decimal_csv_rounding(self):
+        row = {
+            "model_raw_prob_home": "0.118608",
+            "model_raw_prob_draw": "0.281615",
+            "model_raw_prob_away": "0.599778",
+        }
+        probabilities = _daily_raw_model_probabilities(row)
+        self.assertAlmostEqual(sum(probabilities.values()), 1.0, places=12)
+        self.assertAlmostEqual(probabilities["HOME"], 0.118608 / 1.000001, places=12)
+
+    def test_daily_raw_probabilities_reject_materially_invalid_vector(self):
+        row = {
+            "model_raw_prob_home": "0.20",
+            "model_raw_prob_draw": "0.20",
+            "model_raw_prob_away": "0.20",
+        }
+        with self.assertRaises(ValueError):
+            _daily_raw_model_probabilities(row)
 
     def test_daily_model_probabilities_prefers_feedback_calibrated_vector(self):
         row = {
