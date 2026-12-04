@@ -117,6 +117,13 @@ def ensure_backfill_checkpoint(db_path=DB_PATH):
                 inserted_rows INTEGER NOT NULL DEFAULT 0
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS prediction_backfill_scanned_runs (
+                run_id TEXT PRIMARY KEY,
+                scanned_at_utc TEXT NOT NULL,
+                artifact_count INTEGER NOT NULL DEFAULT 0
+            )
+        """)
         conn.commit()
 
 
@@ -126,6 +133,35 @@ def load_processed_artifact_ids(db_path=DB_PATH):
         return {str(row[0]) for row in conn.execute(
             "SELECT artifact_id FROM prediction_backfill_artifacts"
         )}
+
+
+def load_scanned_run_ids(db_path=DB_PATH):
+    ensure_backfill_checkpoint(db_path)
+    with sqlite3.connect(db_path) as conn:
+        return {str(row[0]) for row in conn.execute(
+            "SELECT run_id FROM prediction_backfill_scanned_runs"
+        )}
+
+
+def mark_run_scanned(run_id, artifact_count, db_path=DB_PATH):
+    ensure_backfill_checkpoint(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            INSERT OR IGNORE INTO prediction_backfill_scanned_runs (
+                run_id, scanned_at_utc, artifact_count
+            ) VALUES (?, ?, ?)
+        """, (str(run_id), datetime.now(timezone.utc).isoformat(),
+              int(artifact_count)))
+        conn.commit()
+
+
+def select_run_batch(runs, seen_run_ids, limit=MAX_RUNS_PER_EXECUTION):
+    """Select the newest not-yet-scanned runs; persisted checkpoints advance the batch."""
+    if limit < 1:
+        raise ValueError("limit must be positive")
+    seen = {str(value) for value in seen_run_ids}
+    return [(run_id, created_at) for run_id, created_at in runs
+            if str(run_id) not in seen][:limit]
 
 
 def mark_artifact_processed(artifact_id, run_id, artifact_name, created_at,
@@ -335,18 +371,32 @@ def main():
     if args.apply and os.getenv("BETCLIC_BACKFILL_APPROVED") != "YES":
         raise SystemExit("--apply requires BETCLIC_BACKFILL_APPROVED=YES")
     runs = list_runs()
-    selected_runs = select_run_batch(runs)
     scanned = artifacts_seen = rows = inserted = skipped_checkpoint = 0
+    run_scan_errors = 0
     details = []
     ensure_backfill_checkpoint()
     processed_artifacts = load_processed_artifact_ids()
+    scanned_runs = load_scanned_run_ids()
+    selected_runs = select_run_batch(runs, scanned_runs)
     seen_keys = set()
     archived_fixtures = {}
     with tempfile.TemporaryDirectory(prefix="betclic-backfill-") as tmp:
         root = Path(tmp)
         for run_id, _run_created_at in selected_runs:
             scanned += 1
-            for artifact_id, name, artifact_created_at in artifact_names(run_id):
+            try:
+                artifacts = artifact_names(run_id)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                run_scan_errors += 1
+                print("BACKFILL_RUN_SCAN_ERROR", {
+                    "run_id": str(run_id),
+                    "returncode": getattr(exc, "returncode", None),
+                    "timed_out": isinstance(exc, subprocess.TimeoutExpired),
+                }, flush=True)
+                continue
+
+            run_ok = True
+            for artifact_id, name, artifact_created_at in artifacts:
                 if artifact_id in processed_artifacts:
                     skipped_checkpoint += 1
                     continue
@@ -357,8 +407,6 @@ def main():
                         seen_keys, archived_fixtures)
                     rows += result["rows"]
                     inserted += result["inserted"]
-                    # Record only after successful download and inspection. A failed
-                    # artifact remains eligible for retry on the next workflow run.
                     mark_artifact_processed(
                         artifact_id, run_id, name, artifact_created_at,
                         result["rows"], result["inserted"])
@@ -366,17 +414,26 @@ def main():
                     if result["csv"] and result["rows"]:
                         details.append(result)
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                    run_ok = False
                     reason = "download_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "download_or_api_error"
                     print(f"ARTIFACT_SKIP run={run_id} artifact={artifact_id} reason={reason}")
+            if run_ok:
+                mark_run_scanned(run_id, len(artifacts))
+                scanned_runs.add(str(run_id))
+
     audit = audit_existing_database(seen_keys)
     print("BACKFILL_DATABASE_AUDIT", audit)
     print("BACKFILL_NAME_DATE_CROSSWALK", audit_name_date_crosswalk(archived_fixtures))
     print("BACKFILL_SUMMARY", {
         "mode": "APPLY" if args.apply else "DRY_RUN",
         "available_main_runs": len(runs),
+        "previously_scanned_main_runs": len(scanned_runs) - sum(
+            1 for run_id, _ in selected_runs if str(run_id) in scanned_runs
+        ),
         "selected_main_runs": len(selected_runs),
         "max_runs_per_execution": MAX_RUNS_PER_EXECUTION,
-        "successful_main_runs": scanned,
+        "successful_main_runs": scanned - run_scan_errors,
+        "run_scan_errors": run_scan_errors,
         "unexpired_artifacts_scanned": artifacts_seen,
         "artifacts_skipped_from_private_checkpoint": skipped_checkpoint,
         "eligible_pre_match_rows": rows,
