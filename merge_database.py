@@ -138,6 +138,52 @@ def merge_backfill_artifact_checkpoints(conn):
     print("prediction_backfill_artifacts :", count)
 
 
+def merge_feedback_metadata_checkpoints(conn):
+    """Preserve calibration-provenance backfill progress across runner restores."""
+    artifact_table = "prediction_feedback_metadata_artifacts"
+    if table_exists(conn, "remote", artifact_table):
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS main.prediction_feedback_metadata_artifacts (
+                artifact_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                processed_at_utc TEXT NOT NULL,
+                updated_rows INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute("""
+            INSERT OR IGNORE INTO main.prediction_feedback_metadata_artifacts (
+                artifact_id, run_id, processed_at_utc, updated_rows
+            )
+            SELECT artifact_id, run_id, processed_at_utc, updated_rows
+            FROM remote.prediction_feedback_metadata_artifacts
+        """)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM main.prediction_feedback_metadata_artifacts"
+        ).fetchone()[0]
+        print("prediction_feedback_metadata_artifacts :", count)
+
+    scanned_table = "prediction_feedback_metadata_scanned_runs"
+    if table_exists(conn, "remote", scanned_table):
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS main.prediction_feedback_metadata_scanned_runs (
+                run_id TEXT PRIMARY KEY,
+                scanned_at_utc TEXT NOT NULL,
+                relevant_artifact_count INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute("""
+            INSERT OR IGNORE INTO main.prediction_feedback_metadata_scanned_runs (
+                run_id, scanned_at_utc, relevant_artifact_count
+            )
+            SELECT run_id, scanned_at_utc, relevant_artifact_count
+            FROM remote.prediction_feedback_metadata_scanned_runs
+        """)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM main.prediction_feedback_metadata_scanned_runs"
+        ).fetchone()[0]
+        print("prediction_feedback_metadata_scanned_runs :", count)
+
+
 def merge_validated_match_links(conn):
     """Preserve les liaisons de resultats humainement confirmees."""
     if not table_exists(conn, "remote", "validated_match_links"):
@@ -242,6 +288,7 @@ def merge_databases(remote_path):
 
         merge_prediction_history(conn)
         merge_backfill_artifact_checkpoints(conn)
+        merge_feedback_metadata_checkpoints(conn)
         merge_validated_match_links(conn)
 
         if table_exists(conn, "remote", "matches"):
@@ -385,7 +432,14 @@ def merge_databases(remote_path):
         conn.commit()
         print("FUSION SQLITE : SUCCES")
 
-        for table in ("matches", "odds_history", "odds_alerts", "provider_results", "provider_collection_days", "prediction_history", "prediction_backfill_artifacts", "validated_match_links"):
+        for table in (
+            "matches", "odds_history", "odds_alerts", "provider_results",
+            "provider_collection_days", "prediction_history",
+            "prediction_backfill_artifacts",
+            "prediction_feedback_metadata_artifacts",
+            "prediction_feedback_metadata_scanned_runs",
+            "validated_match_links",
+        ):
             if table_exists(conn, "main", table):
                 count = conn.execute(
                     f"SELECT COUNT(*) FROM main.{table}"
