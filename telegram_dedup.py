@@ -604,9 +604,15 @@ def process_predictions(rows, token, chat_id, run_url, source_key,
         save_state(state, state_path, commit_to_git=commit_to_git)
         try:
             sender(message, token, chat_id)
-        except Exception:
+        except Exception as exc:
             attempting_parts.discard(index)
-            uncertain_parts.add(index)
+            # A definite API rejection or a failure before connection is safe to
+            # retry: preserve the prior sent reference and leave this part pending.
+            # Timeouts, resets and unknown exceptions remain ambiguous and are
+            # quarantined to avoid a duplicate Telegram message.
+            delivery_uncertain = getattr(exc, "delivery_uncertain", True)
+            if delivery_uncertain:
+                uncertain_parts.add(index)
             pending["attempting_parts"] = sorted(attempting_parts)
             pending["uncertain_parts"] = sorted(uncertain_parts)
             state["pending"][source_key] = pending
