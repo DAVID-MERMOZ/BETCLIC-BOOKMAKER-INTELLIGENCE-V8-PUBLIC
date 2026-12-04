@@ -52,7 +52,12 @@ def valid_probabilities(row):
 
 
 def read_registry(path):
-    with Path(path).open(newline="", encoding="utf-8-sig") as stream:
+    path = Path(path)
+    if not path.is_file():
+        # Registry indisponible: produire le backlog sans candidats, sans bloquer
+        # la collecte ni inventer de correspondances.
+        return []
+    with path.open(newline="", encoding="utf-8-sig") as stream:
         return list(csv.DictReader(stream))
 
 
