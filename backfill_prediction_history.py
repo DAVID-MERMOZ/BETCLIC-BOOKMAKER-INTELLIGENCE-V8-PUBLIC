@@ -22,7 +22,7 @@ from match_results_report import (
 PUBLIC_REPO = "DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8-PUBLIC"
 MAIN_WORKFLOW = ".github/workflows/main.yml"
 DB_PATH = Path("data/betclic_history.db")
-MAX_RUNS_PER_EXECUTION = 4
+MAX_RUNS_PER_EXECUTION = 6
 ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 45
 REQUIRED = ("match_id", "match_name", "kickoff_utc", "prediction",
             "prob_home", "prob_draw", "prob_away", "model_status")
