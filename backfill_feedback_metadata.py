@@ -92,6 +92,13 @@ def unscanned_runs(runs, seen_run_ids):
             if str(run_id) not in seen]
 
 
+def select_run_batch(runs, seen_run_ids, limit=MAX_RUNS_PER_EXECUTION):
+    """Process a bounded batch; remaining runs stay eligible for the next run."""
+    if limit < 1:
+        raise ValueError("limit must be positive")
+    return unscanned_runs(runs, seen_run_ids)[:limit]
+
+
 def process_artifact(run_id, artifact_id, artifact_name, artifact_created_at, root, db_path=DB_PATH):
     target = root / f"meta-{run_id}-{artifact_id}"
     target.mkdir(parents=True, exist_ok=True)
@@ -147,8 +154,9 @@ def main():
     runs_skipped = len(seen_runs)
     with tempfile.TemporaryDirectory(prefix="betclic-feedback-metadata-") as tmp:
         root = Path(tmp)
-        pending_runs = unscanned_runs(list_runs(), seen_runs)
-        selected_runs = pending_runs[:MAX_RUNS_PER_EXECUTION]
+        all_runs = list_runs()
+        pending_runs = unscanned_runs(all_runs, seen_runs)
+        selected_runs = select_run_batch(all_runs, seen_runs)
         print("FEEDBACK_METADATA_BATCH", {
             "pending_runs": len(pending_runs),
             "selected_runs": len(selected_runs),
