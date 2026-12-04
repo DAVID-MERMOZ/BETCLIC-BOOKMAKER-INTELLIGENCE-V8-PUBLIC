@@ -36,6 +36,22 @@ def ensure_schema(db_path=DB_PATH):
                 updated_rows INTEGER NOT NULL DEFAULT 0
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS prediction_feedback_metadata_scanned_runs (
+                run_id TEXT PRIMARY KEY,
+                scanned_at_utc TEXT NOT NULL,
+                relevant_artifact_count INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        # Migration: artifacts already checkpointed prove their parent runs
+        # were fully scanned in earlier versions of this script.
+        conn.execute("""
+            INSERT OR IGNORE INTO prediction_feedback_metadata_scanned_runs
+                (run_id, scanned_at_utc, relevant_artifact_count)
+            SELECT run_id, MAX(processed_at_utc), COUNT(*)
+            FROM prediction_feedback_metadata_artifacts
+            GROUP BY run_id
+        """)
         conn.commit()
 
 
@@ -44,6 +60,33 @@ def processed_ids(db_path=DB_PATH):
         return {str(r[0]) for r in conn.execute(
             "SELECT artifact_id FROM prediction_feedback_metadata_artifacts"
         )}
+
+
+def scanned_run_ids(db_path=DB_PATH):
+    with sqlite3.connect(db_path) as conn:
+        return {str(r[0]) for r in conn.execute(
+            "SELECT run_id FROM prediction_feedback_metadata_scanned_runs"
+        )}
+
+
+def mark_run_scanned(run_id, relevant_artifact_count, db_path=DB_PATH):
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            INSERT OR REPLACE INTO prediction_feedback_metadata_scanned_runs
+                (run_id, scanned_at_utc, relevant_artifact_count)
+            VALUES (?, ?, ?)
+        """, (
+            str(run_id), datetime.now(timezone.utc).isoformat(),
+            int(relevant_artifact_count),
+        ))
+        conn.commit()
+
+
+def unscanned_runs(runs, seen_run_ids):
+    """Avoid re-listing immutable artifacts for runs already fully scanned."""
+    seen = {str(value) for value in seen_run_ids}
+    return [(run_id, created_at) for run_id, created_at in runs
+            if str(run_id) not in seen]
 
 
 def process_artifact(run_id, artifact_id, artifact_name, artifact_created_at, root, db_path=DB_PATH):
@@ -95,20 +138,35 @@ def process_artifact(run_id, artifact_id, artifact_name, artifact_created_at, ro
 def main():
     ensure_schema()
     seen = processed_ids()
-    scanned = artifacts = updated = skipped = 0
+    seen_runs = scanned_run_ids()
+    scanned = artifacts = updated = skipped = run_errors = 0
+    runs_skipped = 0
     with tempfile.TemporaryDirectory(prefix="betclic-feedback-metadata-") as tmp:
         root = Path(tmp)
-        for run_id, _ in list_runs():
+        for run_id, _ in unscanned_runs(list_runs(), seen_runs):
             scanned += 1
-            for artifact_id, name, created_at in artifact_names(run_id):
-                if not name.startswith("betclic-model-and-reports-"):
-                    continue
+            try:
+                candidates = [
+                    item for item in artifact_names(run_id)
+                    if item[1].startswith("betclic-model-and-reports-")
+                ]
+            except subprocess.CalledProcessError as exc:
+                run_errors += 1
+                print("FEEDBACK_METADATA_RUN_SCAN_ERROR", {
+                    "run_id": str(run_id), "returncode": exc.returncode,
+                }, flush=True)
+                continue
+
+            run_ok = True
+            for artifact_id, name, created_at in candidates:
                 if artifact_id in seen:
                     skipped += 1
                     continue
                 try:
                     count = process_artifact(run_id, artifact_id, name, created_at, root)
                 except subprocess.CalledProcessError as exc:
+                    run_ok = False
+                    run_errors += 1
                     print("FEEDBACK_METADATA_ARTIFACT_ERROR", {
                         "run_id": str(run_id), "artifact_id": str(artifact_id),
                         "returncode": exc.returncode,
@@ -117,6 +175,13 @@ def main():
                 artifacts += 1
                 updated += count
                 seen.add(artifact_id)
+
+            # Only checkpoint a run after every relevant artifact was processed
+            # or was already checkpointed. Failed downloads remain retryable.
+            if run_ok:
+                mark_run_scanned(run_id, len(candidates))
+                seen_runs.add(str(run_id))
+    runs_skipped = len(seen_runs)
     with sqlite3.connect(DB_PATH) as conn:
         total = conn.execute("SELECT COUNT(*) FROM prediction_history").fetchone()[0]
         rows = conn.execute("""
@@ -126,7 +191,8 @@ def main():
         """).fetchall()
         integrity = conn.execute("PRAGMA quick_check").fetchone()[0]
     print("FEEDBACK_METADATA_BACKFILL", {
-        "successful_runs_scanned": scanned, "artifacts_processed": artifacts,
+        "successful_runs_scanned": scanned, "runs_skipped_checkpoint": runs_skipped,
+        "run_scan_errors": run_errors, "artifacts_processed": artifacts,
         "artifacts_skipped_checkpoint": skipped, "rows_updated": updated,
         "prediction_snapshots": total, "status_counts": dict(rows),
         "sqlite_integrity": integrity,
