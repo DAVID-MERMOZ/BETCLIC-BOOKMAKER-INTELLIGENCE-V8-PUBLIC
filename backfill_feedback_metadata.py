@@ -154,7 +154,14 @@ def main():
     runs_skipped = len(seen_runs)
     with tempfile.TemporaryDirectory(prefix="betclic-feedback-metadata-") as tmp:
         root = Path(tmp)
-        all_runs = list_runs()
+        try:
+            all_runs = list_runs()
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            print("FEEDBACK_METADATA_RUN_LIST_ERROR", {
+                "returncode": getattr(exc, "returncode", None),
+                "timed_out": isinstance(exc, subprocess.TimeoutExpired),
+            }, flush=True)
+            return
         pending_runs = unscanned_runs(all_runs, seen_runs)
         selected_runs = select_run_batch(all_runs, seen_runs)
         print("FEEDBACK_METADATA_BATCH", {
@@ -169,10 +176,12 @@ def main():
                     item for item in artifact_names(run_id)
                     if item[1].startswith("betclic-model-and-reports-")
                 ]
-            except subprocess.CalledProcessError as exc:
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
                 run_errors += 1
                 print("FEEDBACK_METADATA_RUN_SCAN_ERROR", {
-                    "run_id": str(run_id), "returncode": exc.returncode,
+                    "run_id": str(run_id),
+                    "returncode": getattr(exc, "returncode", None),
+                    "timed_out": isinstance(exc, subprocess.TimeoutExpired),
                 }, flush=True)
                 continue
 
