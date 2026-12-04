@@ -356,6 +356,9 @@ jobs:
       - name: Detecter les changements de cotes sans modifier la base
         run: python lightweight_change_collector.py
 
+      - name: Actualiser les probabilites de marche des matchs affectes
+        run: python targeted_market_refresh.py
+
       - name: Importer les anciennes predictions publiques dans la base privee
         run: python import_public_prediction_archive.py
 
@@ -429,10 +432,6 @@ jobs:
       - name: Generer le tableau quotidien unique pour Telegram
         timeout-minutes: 8
         run: python daily_fixture_sample.py
-
-      # Appliquer les changements de marche uniquement apres la creation du CSV Telegram.
-      - name: Actualiser le tableau quotidien apres prediction (marche uniquement)
-        run: python targeted_market_refresh.py
 
       - name: Auditer le chevauchement resultats confirmes / predictions (lecture seule)
         run: python confirmed_prediction_overlap_audit.py

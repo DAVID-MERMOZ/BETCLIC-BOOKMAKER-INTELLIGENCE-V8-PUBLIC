@@ -229,6 +229,8 @@ def main():
                                  else "MODEL_ONLY_NO_FRESH_MARKET"))
         raw_gap_pp = round(max(abs(raw_probs[label] - market_probs[label])
             for label in CLASSES) * 100, 2) if market_probs else ""
+        calibrated_gap_pp = round(max(abs(calibrated_probs[label] - market_probs[label])
+            for label in CLASSES) * 100, 2) if market_probs else ""
         consensus_gap_pp = round(max(abs(consensus[label] - market_probs[label])
             for label in CLASSES) * 100, 2) if market_probs else ""
         forecast_generated_at = datetime.now(timezone.utc)
@@ -276,7 +278,8 @@ def main():
             "form_last5_home_json": json.dumps(fixture.get("form_last5_home", []), ensure_ascii=False),
             "form_last5_away_json": json.dumps(fixture.get("form_last5_away", []), ensure_ascii=False),
             **market_fields,
-            "max_abs_edge_pp": raw_gap_pp,
+            "max_abs_edge_pp": calibrated_gap_pp,
+            "raw_model_market_gap_pp": raw_gap_pp,
             "comparison_status": comparison_status,
             "action_status": prediction_action_status(
                 fixture["history_quality"], comparison_status,

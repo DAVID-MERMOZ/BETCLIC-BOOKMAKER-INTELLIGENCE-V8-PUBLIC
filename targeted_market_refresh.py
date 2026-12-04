@@ -17,6 +17,7 @@ from pathlib import Path
 
 from baseline_market_evaluation import MARKET, validate_probability_map
 from daily_fixture_sample import market_anchored_probabilities
+from market_divergence_learning import apply_market_calibrator, load_validated_market_calibrator
 from team_form_model_experiment import market_comparison_status, prediction_action_status
 
 DB_PATH = Path("data/betclic_history.db")
@@ -253,6 +254,15 @@ def build_targeted_refresh(db_path, changes_path, predictions_path, now=None):
 
 
 def _daily_model_probabilities(row):
+    """Return the exact feedback-calibrated model vector used by daily consensus."""
+    return validate_probability_map({
+        "HOME": row.get("model_calibrated_prob_home") or row.get("model_raw_prob_home"),
+        "DRAW": row.get("model_calibrated_prob_draw") or row.get("model_raw_prob_draw"),
+        "AWAY": row.get("model_calibrated_prob_away") or row.get("model_raw_prob_away"),
+    })
+
+
+def _daily_raw_model_probabilities(row):
     return validate_probability_map({
         "HOME": row.get("model_raw_prob_home"),
         "DRAW": row.get("model_raw_prob_draw"),
@@ -328,6 +338,9 @@ def apply_refresh_to_daily_sample(
             raise RuntimeError("Identifiant de match dupliqué dans le tableau quotidien.")
         daily_ids.add(match_id)
 
+    # Preserve the previously validated market learner when the current run's
+    # retraining candidate was rejected; this mirrors daily_fixture_sample.py.
+    market_feedback = load_validated_market_calibrator()
     updated = invalidated = removed_ineligible = unchanged = 0
     output_rows = []
     for row in daily_rows:
@@ -384,7 +397,19 @@ def apply_refresh_to_daily_sample(
                     "DRAW": refresh.get("market_prob_draw"),
                     "AWAY": refresh.get("market_prob_away"),
                 })
-                consensus = market_anchored_probabilities(model_probs, market_probs)
+                raw_model_probs = _daily_raw_model_probabilities(row)
+                if market_feedback:
+                    consensus = apply_market_calibrator(
+                        raw_model_probs, market_probs, market_feedback
+                    )
+                    consensus_method = "VALIDATED_MARKET_DIVERGENCE_LEARNER"
+                else:
+                    consensus = market_anchored_probabilities(model_probs, market_probs)
+                    consensus_method = (
+                        "85_PERCENT_MARKET_15_PERCENT_FEEDBACK_CALIBRATED_MODEL"
+                        if row.get("feedback_status") == "FEEDBACK_ACTIVE_VALIDATED_ON_CHRONOLOGICAL_HOLDOUT"
+                        else "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL"
+                    )
                 canonical_stamp = snapshot_dt.isoformat()
                 previous_stamp = str(row.get("market_snapshot_utc") or "")
                 row["market_status"] = "AVAILABLE"
@@ -395,7 +420,7 @@ def apply_refresh_to_daily_sample(
                 row["market_prob_home"] = round(market_probs["HOME"], 6)
                 row["market_prob_draw"] = round(market_probs["DRAW"], 6)
                 row["market_prob_away"] = round(market_probs["AWAY"], 6)
-                row["consensus_method"] = "85_PERCENT_MARKET_15_PERCENT_EXPERIMENTAL_MODEL"
+                row["consensus_method"] = consensus_method
                 row["prob_home"] = round(consensus["HOME"], 6)
                 row["prob_draw"] = round(consensus["DRAW"], 6)
                 row["prob_away"] = round(consensus["AWAY"], 6)
@@ -404,6 +429,11 @@ def apply_refresh_to_daily_sample(
                     max(abs(model_probs[label] - market_probs[label])
                         for label in CLASSES) * 100, 2
                 )
+                if "raw_model_market_gap_pp" in row:
+                    row["raw_model_market_gap_pp"] = round(
+                        max(abs(raw_model_probs[label] - market_probs[label])
+                            for label in CLASSES) * 100, 2
+                    )
                 row["consensus_market_gap_pp"] = round(
                     max(abs(consensus[label] - market_probs[label])
                         for label in CLASSES) * 100, 2

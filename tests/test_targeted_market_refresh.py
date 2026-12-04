@@ -50,7 +50,8 @@ class TargetedMarketRefreshTests(unittest.TestCase):
             "match_id", "match_name", "kickoff_utc", "prediction_1x2",
             "prob_home", "prob_draw", "prob_away",
             "model_raw_prob_home", "model_raw_prob_draw", "model_raw_prob_away",
-            "consensus_method", "consensus_market_gap_pp", "market_status",
+            "model_calibrated_prob_home", "model_calibrated_prob_draw", "model_calibrated_prob_away",
+            "raw_model_market_gap_pp", "consensus_method", "consensus_market_gap_pp", "market_status",
             "market_snapshot_utc", "market_snapshot_age_minutes",
             "market_prob_home", "market_prob_draw", "market_prob_away",
             "max_abs_edge_pp", "comparison_status", "action_status",
@@ -67,6 +68,10 @@ class TargetedMarketRefreshTests(unittest.TestCase):
             "model_raw_prob_home": "0.600000",
             "model_raw_prob_draw": "0.200000",
             "model_raw_prob_away": "0.200000",
+            "model_calibrated_prob_home": "0.600000",
+            "model_calibrated_prob_draw": "0.200000",
+            "model_calibrated_prob_away": "0.200000",
+            "raw_model_market_gap_pp": "",
             "consensus_method": "MODEL_ONLY_NO_FRESH_MARKET",
             "consensus_market_gap_pp": "",
             "market_status": "NO_COMPLETE_PREMATCH_1X2",
@@ -94,6 +99,15 @@ class TargetedMarketRefreshTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_daily_model_probabilities_prefers_feedback_calibrated_vector(self):
+        row = {
+            "model_raw_prob_home": "0.60", "model_raw_prob_draw": "0.20", "model_raw_prob_away": "0.20",
+            "model_calibrated_prob_home": "0.30", "model_calibrated_prob_draw": "0.30", "model_calibrated_prob_away": "0.40",
+        }
+        self.assertEqual(_daily_model_probabilities(row), {
+            "HOME": 0.30, "DRAW": 0.30, "AWAY": 0.40,
+        })
 
     def test_refreshes_only_market_probabilities_and_preserves_model_status(self):
         rows = build_targeted_refresh(
