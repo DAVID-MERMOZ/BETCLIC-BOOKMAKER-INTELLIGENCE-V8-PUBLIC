@@ -72,6 +72,50 @@ class HistoryGrowthReportTests(unittest.TestCase):
         )
         conn.close()
 
+    def test_migrates_legacy_growth_snapshot_without_faking_new_deltas(self):
+        conn = self.make_db()
+        conn.execute("""
+            CREATE TABLE history_growth_snapshots (
+                workflow_run_id TEXT PRIMARY KEY,
+                generated_at_utc TEXT NOT NULL,
+                unique_betclic_matches INTEGER NOT NULL,
+                matches_with_odds INTEGER NOT NULL,
+                odds_rows INTEGER NOT NULL,
+                provider_result_rows INTEGER NOT NULL,
+                provider_result_fixtures INTEGER NOT NULL,
+                confirmed_result_matches INTEGER NOT NULL,
+                prediction_snapshots INTEGER NOT NULL,
+                unique_matches_with_prediction INTEGER NOT NULL,
+                unique_matches_with_valid_prematch_prediction INTEGER NOT NULL,
+                confirmed_matches_with_prediction INTEGER NOT NULL,
+                confirmed_matches_with_valid_prematch_prediction INTEGER NOT NULL,
+                evaluated_prediction_snapshots INTEGER NOT NULL,
+                unique_matches_with_evaluated_prediction INTEGER NOT NULL
+            )
+        """)
+        conn.execute("""
+            INSERT INTO history_growth_snapshots VALUES (
+                'old-run','2026-12-04T09:00:00Z',2,2,3,3,2,2,3,2,1,2,1,2,1
+            )
+        """)
+        metrics = collect_metrics(conn, as_of="2026-12-04T10:00:00Z")
+        report = record_snapshot(conn, "new-run", "2026-12-04T10:00:00Z", metrics)
+        self.assertIsNone(
+            report["delta_since_previous_run"][
+                "prematch_matches_kickoff_passed_without_confirmed_result"
+            ]
+        )
+        self.assertIsNone(
+            report["delta_since_previous_run"][
+                "future_matches_with_valid_prematch_prediction"
+            ]
+        )
+        columns = {row[1] for row in conn.execute(
+            "PRAGMA table_info(history_growth_snapshots)"
+        )}
+        self.assertIn("future_matches_with_valid_prematch_prediction", columns)
+        conn.close()
+
     def test_snapshot_delta_and_idempotent_run(self):
         conn = self.make_db()
         first = collect_metrics(conn)
