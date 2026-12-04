@@ -210,6 +210,59 @@ def merge_feedback_metadata_checkpoints(conn):
         print("prediction_feedback_metadata_scanned_runs :", count)
 
 
+
+def merge_history_growth_snapshots(conn):
+    """Preserve aggregate-only growth checkpoints across fresh workflow runners."""
+    table = "history_growth_snapshots"
+    if not table_exists(conn, "remote", table):
+        print(table, ": absente de la sauvegarde distante.")
+        return
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS main.history_growth_snapshots (
+            workflow_run_id TEXT PRIMARY KEY,
+            generated_at_utc TEXT NOT NULL,
+            unique_betclic_matches INTEGER NOT NULL,
+            matches_with_odds INTEGER NOT NULL,
+            odds_rows INTEGER NOT NULL,
+            provider_result_rows INTEGER NOT NULL,
+            provider_result_fixtures INTEGER NOT NULL,
+            confirmed_result_matches INTEGER NOT NULL,
+            prediction_snapshots INTEGER NOT NULL,
+            unique_matches_with_prediction INTEGER NOT NULL,
+            unique_matches_with_valid_prematch_prediction INTEGER NOT NULL,
+            confirmed_matches_with_prediction INTEGER NOT NULL,
+            confirmed_matches_with_valid_prematch_prediction INTEGER NOT NULL,
+            evaluated_prediction_snapshots INTEGER NOT NULL,
+            unique_matches_with_evaluated_prediction INTEGER NOT NULL
+        )
+    """)
+    columns = [
+        "workflow_run_id", "generated_at_utc", "unique_betclic_matches",
+        "matches_with_odds", "odds_rows", "provider_result_rows",
+        "provider_result_fixtures", "confirmed_result_matches",
+        "prediction_snapshots", "unique_matches_with_prediction",
+        "unique_matches_with_valid_prematch_prediction",
+        "confirmed_matches_with_prediction",
+        "confirmed_matches_with_valid_prematch_prediction",
+        "evaluated_prediction_snapshots",
+        "unique_matches_with_evaluated_prediction",
+    ]
+    selected = ", ".join('"' + name + '"' for name in columns)
+    remote_columns = {
+        row[1] for row in conn.execute("PRAGMA remote.table_info(history_growth_snapshots)")
+    }
+    if not set(columns).issubset(remote_columns):
+        raise RuntimeError("Schema distant history_growth_snapshots incomplet.")
+    conn.execute(
+        f"INSERT OR IGNORE INTO main.history_growth_snapshots ({selected}) "
+        f"SELECT {selected} FROM remote.history_growth_snapshots"
+    )
+    count = conn.execute(
+        "SELECT COUNT(*) FROM main.history_growth_snapshots"
+    ).fetchone()[0]
+    print(table, ":", count)
+
+
 def merge_validated_match_links(conn):
     """Preserve les liaisons de resultats humainement confirmees."""
     if not table_exists(conn, "remote", "validated_match_links"):
@@ -318,6 +371,7 @@ def merge_databases(remote_path):
         merge_backfill_artifact_checkpoints(conn)
         merge_prediction_backfill_run_checkpoints(conn)
         merge_feedback_metadata_checkpoints(conn)
+        merge_history_growth_snapshots(conn)
         merge_validated_match_links(conn)
 
         if table_exists(conn, "remote", "matches"):
@@ -468,6 +522,7 @@ def merge_databases(remote_path):
             "prediction_backfill_scanned_runs",
             "prediction_feedback_metadata_artifacts",
             "prediction_feedback_metadata_scanned_runs",
+            "history_growth_snapshots",
             "validated_match_links",
         ):
             if table_exists(conn, "main", table):
