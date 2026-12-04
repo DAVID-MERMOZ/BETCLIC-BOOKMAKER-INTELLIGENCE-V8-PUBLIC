@@ -28,6 +28,15 @@ class PublicDataSafetyTests(unittest.TestCase):
         )
         self.assertNotIn("actions/upload-artifact@", workflow)
 
+    def test_experimental_pilot_never_sends_production_telegram_messages(self):
+        workflow = (ROOT / ".github" / "workflows" / "pilot-validation.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("PILOT_TELEGRAM_SKIPPED", workflow)
+        self.assertNotIn("run: python telegram_notify.py", workflow)
+        self.assertNotIn("TELEGRAM_BOT_TOKEN", workflow)
+        self.assertNotIn("TELEGRAM_CHAT_ID", workflow)
+
     def test_human_registry_is_synced_only_to_private_repository(self):
         workflow = (ROOT / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
         section = workflow.split(
