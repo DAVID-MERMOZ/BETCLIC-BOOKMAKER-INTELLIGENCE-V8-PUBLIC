@@ -186,6 +186,16 @@ TEAM_ALIASES = {
     "bresil": "brazil",
     "norvege": "norway",
     "pays de galles": "wales",
+    # Exact provider variants verified against official league/federation/club match pages (05/12/2026).
+    "bologne": "bologna 1909",
+    "ajax amsterdam": "ajax",
+    "twente": "twente enschede",
+    "zalgiris kaunas": "kauno zalgiris",
+    "pologne": "poland",
+    "nouvelle zelande": "new zealand",
+    "aek athenes": "aek athens",
+    "pae aek": "aek athens",
+    "neom": "neom sports",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.

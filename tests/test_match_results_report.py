@@ -97,6 +97,14 @@ class MatchReportTests(unittest.TestCase):
             ("Brésil F.", "Brazil Women"),
             ("Norvège F.", "Norway Women"),
             ("Pays de Galles F.", "Wales Women"),
+            ("Bologne", "Bologna FC 1909"),
+            ("Ajax Amsterdam", "AFC Ajax"),
+            ("Twente", "FC Twente Enschede"),
+            ("Zalgiris Kaunas", "FK Kauno Zalgiris"),
+            ("Pologne F.", "Poland Women"),
+            ("Nouvelle-Zélande F.", "New Zealand Women"),
+            ("AEK Athènes", "PAE AEK"),
+            ("NEOM SC", "NEOM Sports Club"),
         ]
         for short_name, provider_name in aliases:
             with self.subTest(short_name=short_name):
