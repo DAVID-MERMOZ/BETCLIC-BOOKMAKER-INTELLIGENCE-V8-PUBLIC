@@ -6,6 +6,7 @@ It exports candidate evidence for manual review only.
 import csv
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from match_results_report import (
@@ -18,7 +19,11 @@ MAX_HOURS = 12
 MIN_SIM = 0.80
 
 
-def main():
+def main(now_utc=None):
+    now_utc = now_utc or datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    now_utc = now_utc.astimezone(timezone.utc)
     if not DB.is_file():
         raise SystemExit("Private SQLite database is missing.")
     uri = f"file:{DB.resolve().as_posix()}?mode=ro"
@@ -91,6 +96,10 @@ def main():
         "no_provider_candidate": 0,
         "ambiguous_archive_fixtures": 0,
         "invalid_archive_fixtures": 0,
+        "past_prediction_fixtures_reviewed": 0,
+        "past_prediction_rows_reviewed": 0,
+        "future_prediction_fixtures_excluded": 0,
+        "future_prediction_rows_excluded": 0,
         "database_write_operations": 0,
     }
 
@@ -113,6 +122,18 @@ def main():
                            "classification": "FORMAT_OR_DATE_INVALID"})
             continue
 
+        if kickoff > now_utc:
+            summary["future_prediction_fixtures_excluded"] += 1
+            summary["future_prediction_rows_excluded"] += int(p["prediction_rows"] or 0)
+            detail.append({**base, "evidence_type": "FUTURE_PREDICTION_NOT_ELIGIBLE",
+                "candidate_id": "", "candidate_match": "", "candidate_date": "",
+                "provider": "", "score": "", "home_similarity": "",
+                "away_similarity": "", "date_delta_hours": "",
+                "classification": "UPCOMING_FIXTURE_EXCLUDED_FROM_RESULT_RECOVERY"})
+            continue
+
+        summary["past_prediction_fixtures_reviewed"] += 1
+        summary["past_prediction_rows_reviewed"] += int(p["prediction_rows"] or 0)
         canonical_hits = []
         for cid, cname, dt, ch, ca in canonical_parsed:
             delta = abs((kickoff - dt).total_seconds()) / 3600
