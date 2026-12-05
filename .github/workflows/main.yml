@@ -261,7 +261,7 @@ jobs:
           # Le détail nominatif des rapprochements rejetés reste exclusivement privé.
           test -s reports/unmatched_matches.csv
           cp reports/unmatched_matches.csv /tmp/betclic-private-validation/reports/unmatched_matches_audit.csv
-          for report in historical_unmatched_matches.csv upcoming_or_recent_unmatched_matches.csv historical_matches_to_review.csv upcoming_or_recent_matches_to_review.csv historical_unmatched_by_competition.csv historical_match_recovery_summary.json competition_metadata_backfill.json; do
+          for report in historical_unmatched_matches.csv upcoming_or_recent_unmatched_matches.csv historical_matches_to_review.csv upcoming_or_recent_matches_to_review.csv historical_unmatched_by_competition.csv historical_match_recovery_summary.json competition_metadata_backfill.json hybrid_model_final_holdout_predictions.csv; do
             if [ -s "reports/$report" ]; then
               cp "reports/$report" "/tmp/betclic-private-validation/reports/$report"
             fi
