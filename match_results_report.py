@@ -196,6 +196,23 @@ TEAM_ALIASES = {
     "aek athenes": "aek athens",
     "pae aek": "aek athens",
     "neom": "neom sports",
+    # Exact variants from the private 47-fixture history-gap audit; squad profiles remain separate.
+    "slovenie": "slovenia",
+    "irlande": "ireland",
+    "ouzbekistan": "uzbekistan",
+    "pays bas": "netherlands",
+    "angleterre": "england",
+    "afrique du sud": "south africa",
+    "racing union luxembourg": "racing union luxemburg",
+    "renaissance ezzmamra": "renaissance zmamra",
+    "mat maghrib association tetouan": "maghrib association tetouan",
+    "zalaegerszegi": "zalaegerszegi te",
+    "bukovina chernovtsy": "bukovyna chernivtsi",
+    "chernomorets odessa": "chornomorets odesa",
+    "havre ac": "le havre ac",
+    "amazulu durban": "amazulu",
+    "kifisias ae": "ae kifisias",
+    "zrinjski mostar": "hsk zrinjski mostar",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.

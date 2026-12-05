@@ -105,6 +105,22 @@ class MatchReportTests(unittest.TestCase):
             ("Nouvelle-Zélande F.", "New Zealand Women"),
             ("AEK Athènes", "PAE AEK"),
             ("NEOM SC", "NEOM Sports Club"),
+            ("Slovénie F.", "Slovenia Women"),
+            ("Irlande F.", "Ireland Women"),
+            ("Ouzbékistan F.", "Uzbekistan Women"),
+            ("Pays-Bas F.", "Netherlands Women"),
+            ("Angleterre F.", "England Women"),
+            ("Afrique du Sud F.", "South Africa Women"),
+            ("Racing FC Union Luxembourg", "Racing Union Luxemburg"),
+            ("Renaissance Ezzmamra", "Renaissance Zmamra"),
+            ("MAT Maghrib Association Tetouan", "Maghrib Association Tetouan"),
+            ("Zalaegerszegi", "Zalaegerszegi TE"),
+            ("Bukovina Chernovtsy", "Bukovyna Chernivtsi"),
+            ("Chernomorets Odessa", "Chornomorets Odesa"),
+            ("Havre AC", "Le Havre AC"),
+            ("Amazulu Durban", "AmaZulu"),
+            ("Kifisias AE", "AE Kifisias"),
+            ("Zrinjski Mostar", "HSK Zrinjski Mostar"),
         ]
         for short_name, provider_name in aliases:
             with self.subTest(short_name=short_name):
