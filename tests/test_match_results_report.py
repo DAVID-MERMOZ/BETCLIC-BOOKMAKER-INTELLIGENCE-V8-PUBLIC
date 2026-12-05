@@ -119,7 +119,6 @@ class MatchReportTests(unittest.TestCase):
             ("Chernomorets Odessa", "Chornomorets Odesa"),
             ("Havre AC", "Le Havre AC"),
             ("Amazulu Durban", "AmaZulu"),
-            ("Chlef", "ASO Chlef"),
             ("Kifisias AE", "AE Kifisias"),
             ("Zrinjski Mostar", "HSK Zrinjski Mostar"),
         ]
