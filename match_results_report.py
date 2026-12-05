@@ -168,6 +168,11 @@ TEAM_ALIASES = {
     "toluca": "toluca",
     "guadalajara chivas": "deportivo guadalajara",
     "deportivo guadalajara": "deportivo guadalajara",
+    # Anciens noms officiels confirmes par les historiques des clubs (meme entite sportive).
+    "hapoel katamon": "hapoel jerusalem",
+    "hapoel jerusalem": "hapoel jerusalem",
+    "nk publikum celje": "nk celje",
+    "nk celje": "nk celje",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.

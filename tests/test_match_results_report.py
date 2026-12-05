@@ -98,6 +98,16 @@ class MatchReportTests(unittest.TestCase):
         self.assertNotEqual(norm("Brighton United"), norm("Brighton & Hove Albion"))
         self.assertNotEqual(norm("Genoa United"), norm("Genoa CFC"))
 
+    def test_officially_renamed_clubs_keep_the_same_exact_identity(self):
+        aliases = [
+            ("Hapoel Katamon", "Hapoel Jerusalem"),
+            ("NK Publikum Celje", "NK Celje"),
+        ]
+        for old_name, current_name in aliases:
+            with self.subTest(old_name=old_name):
+                self.assertEqual(norm(old_name), norm(current_name))
+                self.assertEqual(similarity(old_name, current_name), 1.0)
+
     def test_aliases_are_exact_not_partial(self):
         self.assertNotEqual(norm("QPR United"), norm("Queens Park Rangers"))
         self.assertNotEqual(norm("Naples United"), norm("SSC Napoli"))
