@@ -54,6 +54,38 @@ class ModelReleaseGateTests(unittest.TestCase):
         self.assertEqual(result["final_holdout_n"], 30)
         self.assertFalse(result["production_enabled"])
 
+    def test_reports_robust_bootstrap_but_keeps_manual_review_lock(self):
+        report = self._report()
+        robust = {
+            "available": True,
+            "brier_difference_ci_95": [-0.04, -0.01],
+            "log_loss_difference_ci_95": [-0.08, -0.02],
+        }
+        report["final_holdout"]["paired_bootstrap_vs_market"] = robust
+        report["final_holdout"]["paired_bootstrap_vs_team_form"] = robust
+        result = self._run(report)
+        self.assertEqual(result["bootstrap_robustness"], "ROBUST_IMPROVEMENT")
+        self.assertEqual(result["decision"], "CANDIDATE_FOR_MANUAL_REVIEW")
+        self.assertFalse(result["production_enabled"])
+
+    def test_reports_inconclusive_bootstrap_when_any_interval_crosses_zero(self):
+        report = self._report()
+        robust = {
+            "available": True,
+            "brier_difference_ci_95": [-0.04, -0.01],
+            "log_loss_difference_ci_95": [-0.08, -0.02],
+        }
+        uncertain = {
+            "available": True,
+            "brier_difference_ci_95": [-0.04, 0.01],
+            "log_loss_difference_ci_95": [-0.08, -0.02],
+        }
+        report["final_holdout"]["paired_bootstrap_vs_market"] = robust
+        report["final_holdout"]["paired_bootstrap_vs_team_form"] = uncertain
+        result = self._run(report)
+        self.assertEqual(result["bootstrap_robustness"], "INCONCLUSIVE")
+        self.assertEqual(result["decision"], "CANDIDATE_FOR_MANUAL_REVIEW")
+
     def test_blocks_when_final_holdout_fails(self):
         report = self._report()
         report["final_holdout"]["passes_all_gates"] = False
