@@ -8,7 +8,8 @@ from backfill_prediction_history import (
     admissible_row, audit_existing_database, audit_name_date_crosswalk,
     effective_generated_at, ensure_backfill_checkpoint, load_processed_artifact_ids,
     mark_artifact_processed, select_run_batch, load_scanned_run_ids,
-    mark_run_scanned, MAX_RUNS_PER_EXECUTION,
+    mark_run_scanned, MAX_RUNS_PER_EXECUTION, checkpoint_run_key,
+    list_run_sources, PUBLIC_REPO, PRIVATE_REPO, MAIN_WORKFLOW, PILOT_WORKFLOW,
 )
 
 
@@ -25,6 +26,47 @@ class BackfillBatchTests(unittest.TestCase):
         self.assertEqual(
             [run_id for run_id, _ in select_run_batch(runs[3:], set(), limit=3)],
             ["run-4", "run-5", "run-6"],
+        )
+
+    def test_checkpoint_keys_preserve_public_history_and_namespace_private_runs(self):
+        self.assertEqual(checkpoint_run_key(PUBLIC_REPO, "123"), "123")
+        self.assertEqual(
+            checkpoint_run_key(PRIVATE_REPO, "123"),
+            f"{PRIVATE_REPO}::123",
+        )
+
+    def test_run_batch_handles_public_and_private_sources_without_collisions(self):
+        runs = [
+            (PUBLIC_REPO, "run-public", "2026-12-05T10:00:00Z"),
+            (PRIVATE_REPO, "run-private-old", "2026-12-04T10:00:00Z"),
+            (PRIVATE_REPO, "run-private-new", "2026-12-05T09:00:00Z"),
+        ]
+        seen = {checkpoint_run_key(PRIVATE_REPO, "run-private-old")}
+        selected = select_run_batch(runs, seen, limit=5)
+        self.assertEqual(
+            [(repo, run_id) for repo, run_id, _ in selected],
+            [(PUBLIC_REPO, "run-public"), (PRIVATE_REPO, "run-private-new")],
+        )
+
+    def test_run_sources_merge_main_and_pilot_workflows_from_both_repositories(self):
+        def fake_list_runs(repo, workflow_path):
+            values = {
+                (PUBLIC_REPO, MAIN_WORKFLOW): [("public-main", "2026-12-05T08:00:00Z")],
+                (PRIVATE_REPO, MAIN_WORKFLOW): [("private-main", "2026-12-05T09:00:00Z")],
+                (PUBLIC_REPO, PILOT_WORKFLOW): [("public-pilot", "2026-12-05T07:00:00Z")],
+                (PRIVATE_REPO, PILOT_WORKFLOW): [("private-pilot", "2026-12-05T06:00:00Z")],
+            }
+            return values[(repo, workflow_path)]
+        with patch("backfill_prediction_history.list_runs", side_effect=fake_list_runs):
+            sources = list_run_sources()
+        self.assertEqual(
+            [(source[0], source[1]) for source in sources],
+            [
+                (PRIVATE_REPO, "private-main"),
+                (PUBLIC_REPO, "public-main"),
+                (PUBLIC_REPO, "public-pilot"),
+                (PRIVATE_REPO, "private-pilot"),
+            ],
         )
 
     def test_run_batch_rejects_non_positive_limit(self):
