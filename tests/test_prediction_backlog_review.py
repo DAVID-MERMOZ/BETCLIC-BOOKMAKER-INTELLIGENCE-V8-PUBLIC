@@ -42,6 +42,28 @@ class PredictionBacklogReviewTests(unittest.TestCase):
         self.assertEqual(rows[0]["valid_prematch_snapshots"], 2)
         self.assertEqual(rows[0]["review_priority"], "NO_PROVIDER_CANDIDATE")
 
+    def test_identity_conflicts_expose_exact_names_and_kickoffs_without_auto_join(self):
+        self.conn.executemany(
+            "INSERT INTO prediction_history VALUES (?,?,?,?,?,?,?)",
+            [
+                ("m5", "St. Louis City SC - Los Angeles FC", "2026-12-03T01:30:00Z",
+                 "2026-12-03T00:30:00Z", 0.4, 0.3, 0.3),
+                ("m5", "St Louis City - LAFC", "2026-12-03T01:35:00Z",
+                 "2026-12-03T00:45:00Z", 0.35, 0.3, 0.35),
+            ],
+        )
+        rows = build_backlog(self.conn, [], as_of="2026-12-04T12:00:00Z")
+        row = next(r for r in rows if r["match_id"] == "m5")
+        self.assertEqual(row["review_priority"], "IDENTITE_PREDICTION_INCOHERENTE")
+        self.assertIn("St. Louis City SC - Los Angeles FC", row["prediction_names_seen"])
+        self.assertIn("St Louis City - LAFC", row["prediction_names_seen"])
+        self.assertIn("2026-12-03T01:30:00+00:00", row["prediction_kickoffs_seen"])
+        self.assertIn("2026-12-03T01:35:00+00:00", row["prediction_kickoffs_seen"])
+        self.assertEqual(
+            row["identity_conflict_reasons"],
+            "MULTIPLE_MATCH_NAMES;MULTIPLE_OR_INVALID_KICKOFFS",
+        )
+
     def test_multi_provider_agreement_is_prioritized_but_not_confirmed(self):
         candidates = [
             {
