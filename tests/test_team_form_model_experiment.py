@@ -31,6 +31,25 @@ class TeamFormTests(unittest.TestCase):
             "Alpha FC", "Beta FC", 1, 2,
         ))
 
+    def test_history_gap_suggestions_are_read_only_prior_and_profile_matched(self):
+        kickoff = datetime(2026, 12, 5, 15, tzinfo=timezone.utc)
+        history = [
+            {"date": datetime(2026, 12, 1, tzinfo=timezone.utc),
+             "home": "ballymena united|", "away": "linfield|", "hg": 1, "ag": 0},
+            {"date": datetime(2026, 12, 6, tzinfo=timezone.utc),
+             "home": "ballymena united|", "away": "linfield|", "hg": 1, "ag": 0},
+            {"date": datetime(2026, 12, 1, tzinfo=timezone.utc),
+             "home": "ballymena women|women", "away": "linfield women|women", "hg": 1, "ag": 0},
+        ]
+        row = history_gap_record(
+            "fixture-3", "Ballymena - Opponent", kickoff,
+            "Ballymena", "Opponent", 0, 0, history=history,
+        )
+        self.assertIn("ballymena united|:0.", row["home_similar_history_keys"])
+        self.assertNotIn("ballymena women|women", row["home_similar_history_keys"])
+        self.assertEqual(row["home_prior_matches"], 0)
+        self.assertEqual(row["home_team_key"], "ballymena|")
+
     def test_history_deduplicates_same_match_across_providers(self):
         rows = [
             ("2026-11-01T15:00:00Z", "Alpha FC", "Beta FC", 2, 1),
