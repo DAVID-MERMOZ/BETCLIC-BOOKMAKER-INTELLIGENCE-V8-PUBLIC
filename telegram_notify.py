@@ -15,6 +15,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from telegram_dedup import STATE_PATH, load_state
+
 
 class TelegramDeliveryError(RuntimeError):
     """Telegram failure classified by whether delivery may have occurred."""
@@ -26,6 +28,55 @@ class TelegramDeliveryError(RuntimeError):
 PREDICTIONS_PATH = Path(os.getenv("PREDICTIONS_FILE", "reports/team_form_predictions.csv"))
 OUTCOMES = {"HOME": "1", "DRAW": "N", "AWAY": "2"}
 LOCAL_TIMEZONE = "Africa/Douala"
+DELIVERY_STATUS_PATH = Path("reports/telegram_delivery_status.json")
+
+
+def write_delivery_status(status, result=None, error=None, source_key=None,
+                          state_path=STATE_PATH, status_path=DELIVERY_STATUS_PATH,
+                          now=None):
+    """Write aggregate delivery status without exposing match keys or message text."""
+    now = now or datetime.now(timezone.utc).isoformat()
+    source_key = source_key or PREDICTIONS_PATH.name
+    state_path = Path(state_path)
+    status_path = Path(status_path)
+    pending = {}
+    state_persisted = False
+    try:
+        state = load_state(state_path)
+        state_persisted = state_path.is_file()
+        pending = state.get("pending", {}).get(source_key, {}) or {}
+    except Exception:
+        # Delivery errors must not be masked by a damaged state file.
+        state_persisted = False
+        pending = {}
+
+    counts = {}
+    if isinstance(result, dict):
+        for key in ("sent", "unchanged", "changed", "skipped", "sent_parts", "total_parts"):
+            value = result.get(key)
+            if isinstance(value, (int, float, bool, str)):
+                counts[key] = value
+    payload = {
+        "generated_at_utc": now,
+        "status": status,
+        "source_file": source_key,
+        "state_persisted": state_persisted,
+        "automatic_retry": False if status == "DELIVERY_UNCERTAIN" else None,
+        "pending_batch": {
+            "total_parts": pending.get("total_parts", 0),
+            "sent_parts": len(pending.get("sent_parts", []) or []),
+            "uncertain_parts": len(pending.get("uncertain_parts", []) or []),
+            "attempting_parts": len(pending.get("attempting_parts", []) or []),
+        },
+        "counts": counts,
+    }
+    if error is not None:
+        payload["error_type"] = type(error).__name__
+        payload["error_message"] = str(error)[:240]
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    status_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\\n",
+                           encoding="utf-8")
+    return payload
 
 
 def _pct(value):
@@ -299,6 +350,7 @@ def main():
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         print("NOTIFICATION TELEGRAM IGNORÉE : secrets TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID non configurés.")
+        write_delivery_status("SKIPPED_MISSING_SECRETS")
         return 0
     rows = read_predictions()
     from telegram_dedup import process_predictions
@@ -311,6 +363,8 @@ def main():
         message_builder=build_messages,
         sender=send_telegram,
     )
+    status = "DELIVERED" if int(result.get("sent", 0) or 0) > 0 else "NO_CHANGES"
+    write_delivery_status(status, result=result)
     print("TELEGRAM :", result)
     return 0
 
@@ -318,6 +372,18 @@ def main():
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
+    except TelegramDeliveryError as exc:
+        print(str(exc), file=sys.stderr)
+        status = "DELIVERY_UNCERTAIN" if exc.delivery_uncertain else "FAILED_DEFINITE"
+        write_delivery_status(status, error=exc)
+        if exc.delivery_uncertain:
+            print(
+                "TELEGRAM_DELIVERY_STATUS=DELIVERY_UNCERTAIN; "
+                "anti-duplicate state persisted; automatic replay suppressed."
+            )
+            raise SystemExit(0)
+        print("TELEGRAM_DELIVERY_STATUS=FAILED_DEFINITE")
+        raise SystemExit(1)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1)
