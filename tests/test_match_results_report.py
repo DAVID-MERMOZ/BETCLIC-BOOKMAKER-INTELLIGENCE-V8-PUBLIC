@@ -84,6 +84,19 @@ class MatchReportTests(unittest.TestCase):
             ("Atlético Mineiro - MG", "Atlético Mineiro"),
             ("Deportivo Toluca", "Toluca"),
             ("Guadalajara Chivas", "Club Deportivo Guadalajara"),
+            ("Dunkerque", "USL Dunkerque"),
+            ("Hibernians FC Paola", "Hibernians FC"),
+            ("Dungannon", "Dungannon Swifts"),
+            ("Ballymena", "Ballymena United"),
+            ("APOEL Nicosie", "APOEL Nicosia"),
+            ("Olympiakos Nicosie", "Olympiakos Nicosia"),
+            ("Ujpest Budapest", "Újpest FC"),
+            ("Paksi SE", "Paksi FC"),
+            ("Epicentr Dunaivtsi", "Epitsentr Dunayivtsi"),
+            ("Japon F.", "Japan Women"),
+            ("Brésil F.", "Brazil Women"),
+            ("Norvège F.", "Norway Women"),
+            ("Pays de Galles F.", "Wales Women"),
         ]
         for short_name, provider_name in aliases:
             with self.subTest(short_name=short_name):
