@@ -258,7 +258,7 @@ def load_manual_confirmed_ids(registry_path=OUT / "match_validation_registry.csv
             if not (row.get("score") or "").strip():
                 continue
             notes = str(row.get("validation_notes") or "")
-            urls = re.findall(r"https?://[^\\s;]+", notes)
+            urls = re.findall(r"https?://[^\s;]+", notes)
             if len(urls) < 2 or "UNRESOLVED_SOURCE_CONFLICT" in notes:
                 continue
             source_confirmed = True
