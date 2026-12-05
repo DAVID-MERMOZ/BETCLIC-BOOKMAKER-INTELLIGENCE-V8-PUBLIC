@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from baseline_market_evaluation import CLASSES
 from hybrid_model_experiment import (
@@ -8,6 +8,7 @@ from hybrid_model_experiment import (
     apply_temperature,
     chronological_calibration_rows,
     fit_temperature,
+    evaluate_final_holdout,
 )
 
 
@@ -55,6 +56,96 @@ class HybridTemperatureCalibrationTests(unittest.TestCase):
         }
         selected = chronological_calibration_rows(prior, test)
         self.assertEqual([row["id"] for row in selected], ["available"])
+
+
+    def _prob_row(self, outcome, confidence):
+        others = [label for label in CLASSES if label != outcome]
+        return {
+            "outcome": outcome,
+            "probs": {
+                outcome: confidence,
+                others[0]: (1.0 - confidence) * 0.6,
+                others[1]: (1.0 - confidence) * 0.4,
+            },
+        }
+
+    def test_final_holdout_selects_weight_before_untouched_later_segment(self):
+        outcomes = [CLASSES[i % len(CLASSES)] for i in range(100)]
+        market = [self._prob_row(o, 0.55) for o in outcomes]
+        team = [self._prob_row(o, 0.60) for o in outcomes]
+        predictions = {
+            0.2: [self._prob_row(o, 0.65) for o in outcomes],
+            0.3: [self._prob_row(o, 0.70) for o in outcomes],
+        }
+        kickoffs = [datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=i)
+                    for i in range(100)]
+
+        result = evaluate_final_holdout(predictions, market, team, kickoffs)
+
+        self.assertEqual(result["selection_n"], 70)
+        self.assertEqual(result["holdout_n"], 30)
+        self.assertEqual(result["selected_weight"], 0.3)
+        self.assertTrue(result["passes_all_gates"])
+        self.assertEqual(result["reason"], "FINAL_HOLDOUT_PASSED")
+
+    def test_final_holdout_blocks_weight_that_fails_later_segment(self):
+        outcomes = [CLASSES[i % len(CLASSES)] for i in range(100)]
+        market = [self._prob_row(o, 0.55) for o in outcomes]
+        team = [self._prob_row(o, 0.60) for o in outcomes]
+        predictions = {
+            0.2: [self._prob_row(o, 0.65) for o in outcomes],
+            0.3: [self._prob_row(o, 0.70) for o in outcomes],
+        }
+        # Make the selected 0.3 blend poor only in the final 30 observations.
+        for i in range(70, 100):
+            actual = outcomes[i]
+            wrong = CLASSES[(i + 1) % len(CLASSES)]
+            others = [label for label in CLASSES if label != wrong]
+            predictions[0.3][i] = {
+                "outcome": actual,
+                "probs": {
+                    wrong: 0.70,
+                    others[0]: 0.18,
+                    others[1]: 0.12,
+                },
+            }
+        kickoffs = [datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=i)
+                    for i in range(100)]
+
+        result = evaluate_final_holdout(predictions, market, team, kickoffs)
+
+        self.assertEqual(result["selected_weight"], 0.3)
+        self.assertFalse(result["passes_all_gates"])
+        self.assertEqual(result["reason"], "FINAL_HOLDOUT_FAILED")
+
+    def test_final_holdout_does_not_split_simultaneous_kickoff_group(self):
+        outcomes = [CLASSES[i % len(CLASSES)] for i in range(110)]
+        market = [self._prob_row(o, 0.55) for o in outcomes]
+        team = [self._prob_row(o, 0.60) for o in outcomes]
+        predictions = {0.3: [self._prob_row(o, 0.70) for o in outcomes]}
+        kickoffs = [datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=i)
+                    for i in range(110)]
+        kickoffs[77] = kickoffs[76]
+
+        result = evaluate_final_holdout(predictions, market, team, kickoffs)
+
+        self.assertEqual(result["selection_n"], 78)
+        self.assertEqual(result["holdout_n"], 32)
+
+    def test_final_holdout_fails_closed_when_sample_is_too_small(self):
+        outcomes = [CLASSES[i % len(CLASSES)] for i in range(80)]
+        market = [self._prob_row(o, 0.55) for o in outcomes]
+        team = [self._prob_row(o, 0.60) for o in outcomes]
+        predictions = {0.3: [self._prob_row(o, 0.70) for o in outcomes]}
+        kickoffs = [datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=i)
+                    for i in range(80)]
+
+        result = evaluate_final_holdout(predictions, market, team, kickoffs)
+
+        self.assertFalse(result["passes_all_gates"])
+        self.assertEqual(
+            result["reason"], "INSUFFICIENT_SELECTION_OR_FINAL_HOLDOUT_SAMPLE"
+        )
 
 
 if __name__ == "__main__":

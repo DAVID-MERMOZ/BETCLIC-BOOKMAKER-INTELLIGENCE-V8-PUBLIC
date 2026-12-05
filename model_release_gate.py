@@ -1,8 +1,9 @@
 """Strict promotion gate for experimental hybrid forecasts.
 
-A calibrated blend must beat both market-only and team-form-only baselines on
-Brier and Log Loss and remain within the ECE tolerance of the market over the
-same chronological walk-forward sample. Passing remains manual-review only.
+A blend weight is selected on an earlier chronological segment and evaluated
+once on a later untouched holdout. The fixed weight must beat both baselines on
+Brier and Log Loss and remain within the market ECE tolerance. Passing remains
+manual-review only.
 """
 from __future__ import annotations
 import json
@@ -11,7 +12,9 @@ from pathlib import Path
 
 SOURCE = Path("reports/hybrid_market_form_experiment.json")
 OUTPUT = Path("reports/model_release_decision.json")
-MIN_CHRONOLOGICAL_TEST = 30
+MIN_CHRONOLOGICAL_TEST = 90
+MIN_SELECTION_N = 60
+MIN_FINAL_HOLDOUT_N = 30
 ECE_TOLERANCE_VS_MARKET = 0.02
 
 
@@ -31,6 +34,8 @@ def decide(source=SOURCE):
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source": str(source),
         "minimum_chronological_test_n": MIN_CHRONOLOGICAL_TEST,
+        "minimum_selection_n": MIN_SELECTION_N,
+        "minimum_final_holdout_n": MIN_FINAL_HOLDOUT_N,
         "production_enabled": False,
         "decision": "BLOCKED",
         "reason": "HYBRID_EVALUATION_REPORT_MISSING",
@@ -45,6 +50,7 @@ def decide(source=SOURCE):
     blends = report.get("blend_metrics") or {}
     calibrated_blends = report.get("calibrated_blend_metrics") or {}
     eligible = report.get("weights_better_on_both_metrics") or []
+    final_holdout = report.get("final_holdout") or {}
 
     decision.update({
         "hybrid_status": report.get("status"),
@@ -54,6 +60,7 @@ def decide(source=SOURCE):
         "eligible_blend_weights_vs_market": eligible,
         "eligible_blend_weights": [],
         "calibrated_blend_metrics": calibrated_blends,
+        "final_holdout": final_holdout,
         "ece_tolerance_vs_market": ECE_TOLERANCE_VS_MARKET,
         "production_enabled": False,
     })
@@ -71,51 +78,87 @@ def decide(source=SOURCE):
     if not calibrated_blends:
         decision["reason"] = "CALIBRATED_BLEND_METRICS_MISSING"
         return decision
+
+    if not isinstance(final_holdout, dict) or not final_holdout:
+        decision["reason"] = "FINAL_CHRONOLOGICAL_HOLDOUT_MISSING"
+        return decision
+    selection_n = int(final_holdout.get("selection_n") or 0)
+    holdout_n = int(final_holdout.get("holdout_n") or 0)
+    decision["selection_n"] = selection_n
+    decision["final_holdout_n"] = holdout_n
+    if selection_n < MIN_SELECTION_N or holdout_n < MIN_FINAL_HOLDOUT_N:
+        decision["reason"] = "INSUFFICIENT_SELECTION_OR_FINAL_HOLDOUT_SAMPLE"
+        return decision
+    if final_holdout.get("passes_all_gates") is not True:
+        decision["reason"] = final_holdout.get("reason") or "FINAL_CHRONOLOGICAL_HOLDOUT_FAILED"
+        return decision
+
     try:
-        market_ece = float(market["ece_top_label"])
+        selected_weight = float(final_holdout["selected_weight"])
     except (KeyError, TypeError, ValueError, OverflowError):
-        decision["reason"] = "MISSING_MARKET_ECE_FOR_CALIBRATION_GATE"
+        decision["reason"] = "FINAL_HOLDOUT_SELECTED_WEIGHT_INVALID"
         return decision
-    if not 0.0 <= market_ece <= 1.0:
-        decision["reason"] = "INVALID_MARKET_ECE_FOR_CALIBRATION_GATE"
-        return decision
-
-    valid_weights = []
-    for weight, metrics in calibrated_blends.items():
-        if not _valid_metrics(metrics):
-            continue
-        try:
-            candidate_ece = float(metrics["ece_top_label"])
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        if not 0.0 <= candidate_ece <= 1.0:
-            continue
-        beats_market = (
-            float(metrics["brier_score"]) < float(market["brier_score"])
-            and float(metrics["log_loss"]) < float(market["log_loss"])
-        )
-        beats_team_form = (
-            float(metrics["brier_score"]) < float(team_form["brier_score"])
-            and float(metrics["log_loss"]) < float(team_form["log_loss"])
-        )
-        calibration_ok = candidate_ece <= market_ece + ECE_TOLERANCE_VS_MARKET
-        if beats_market and beats_team_form and calibration_ok:
-            try:
-                valid_weights.append(float(weight))
-            except (TypeError, ValueError, OverflowError):
-                continue
-
-    if not valid_weights:
-        decision["reason"] = (
-            "NO_CALIBRATED_BLEND_MEETS_BRIER_LOGLOSS_AND_ECE_GATES"
-        )
+    if not 0.0 < selected_weight < 1.0 or str(selected_weight) not in calibrated_blends:
+        decision["reason"] = "FINAL_HOLDOUT_SELECTED_WEIGHT_NOT_TESTED"
         return decision
 
+    selection_candidate = final_holdout.get("selected_weight_selection_metrics") or {}
+    selection_market = final_holdout.get("selection_market_metrics") or {}
+    selection_team = final_holdout.get("selection_team_form_metrics") or {}
+    holdout_candidate = final_holdout.get("holdout_candidate_metrics") or {}
+    holdout_market = final_holdout.get("holdout_market_metrics") or {}
+    holdout_team = final_holdout.get("holdout_team_form_metrics") or {}
+    metric_groups = (
+        selection_candidate, selection_market, selection_team,
+        holdout_candidate, holdout_market, holdout_team,
+    )
+    if not all(_valid_metrics(metrics) for metrics in metric_groups):
+        decision["reason"] = "FINAL_HOLDOUT_METRICS_MISSING_OR_INVALID"
+        return decision
+
+    try:
+        selection_candidate_ece = float(selection_candidate["ece_top_label"])
+        selection_market_ece = float(selection_market["ece_top_label"])
+        holdout_candidate_ece = float(holdout_candidate["ece_top_label"])
+        holdout_market_ece = float(holdout_market["ece_top_label"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        decision["reason"] = "FINAL_HOLDOUT_ECE_METRICS_MISSING"
+        return decision
+    if not all(0.0 <= value <= 1.0 for value in (
+        selection_candidate_ece, selection_market_ece,
+        holdout_candidate_ece, holdout_market_ece
+    )):
+        decision["reason"] = "FINAL_HOLDOUT_ECE_METRICS_INVALID"
+        return decision
+
+    selection_pass = (
+        selection_candidate["brier_score"] < selection_market["brier_score"]
+        and selection_candidate["log_loss"] < selection_market["log_loss"]
+        and selection_candidate["brier_score"] < selection_team["brier_score"]
+        and selection_candidate["log_loss"] < selection_team["log_loss"]
+        and selection_candidate_ece <= selection_market_ece + ECE_TOLERANCE_VS_MARKET
+    )
+    holdout_pass = (
+        holdout_candidate["brier_score"] < holdout_market["brier_score"]
+        and holdout_candidate["log_loss"] < holdout_market["log_loss"]
+        and holdout_candidate["brier_score"] < holdout_team["brier_score"]
+        and holdout_candidate["log_loss"] < holdout_team["log_loss"]
+        and holdout_candidate_ece <= holdout_market_ece + ECE_TOLERANCE_VS_MARKET
+    )
+    if not selection_pass:
+        decision["reason"] = "SELECTED_WEIGHT_FAILED_SELECTION_SEGMENT_RECHECK"
+        return decision
+    if not holdout_pass:
+        decision["reason"] = "FINAL_CHRONOLOGICAL_HOLDOUT_FAILED_RECHECK"
+        return decision
+
+    valid_weights = [selected_weight]
     decision["decision"] = "CANDIDATE_FOR_MANUAL_REVIEW"
     decision["reason"] = (
-        "CHRONOLOGICAL_AND_CALIBRATION_GATES_PASSED_BUT_MANUAL_REVIEW_REQUIRED"
+        "FINAL_CHRONOLOGICAL_HOLDOUT_AND_CALIBRATION_GATES_PASSED_BUT_MANUAL_REVIEW_REQUIRED"
     )
     decision["eligible_blend_weights"] = sorted(set(valid_weights))
+    decision["selected_weight"] = selected_weight
     decision["production_enabled"] = False
     return decision
 
