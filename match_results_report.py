@@ -211,7 +211,6 @@ TEAM_ALIASES = {
     "chernomorets odessa": "chornomorets odesa",
     "havre ac": "le havre ac",
     "amazulu durban": "amazulu",
-    "chlef": "aso chlef",
     "kifisias ae": "ae kifisias",
     "zrinjski mostar": "hsk zrinjski mostar",
 }
