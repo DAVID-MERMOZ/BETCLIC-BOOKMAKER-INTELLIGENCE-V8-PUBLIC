@@ -374,6 +374,63 @@ def load_manual_confirmed_ids(registry_path=OUT / "match_validation_registry.csv
             confirmed.add(match_id)
     return confirmed
 
+
+def load_non_evaluable_fixtures(registry_path=OUT / "non_evaluable_fixtures.csv"):
+    """Load explicitly postponed/abandoned fixtures; never infer a final score."""
+    registry_path = Path(registry_path)
+    if not registry_path.is_file():
+        return {}
+    allowed = {"POSTPONED", "POSTPONED_UNFINISHED", "ABANDONED", "CANCELLED"}
+    fixtures = {}
+    with registry_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        for row in csv.DictReader(handle):
+            match_id = (row.get("betclic_match_id") or "").strip()
+            status = (row.get("fixture_status") or "").strip().upper()
+            if match_id and status in allowed:
+                fixtures[match_id] = row
+    return fixtures
+
+
+def build_non_evaluable_report_row(match, fixture):
+    """Create a report row without treating an interim score as full-time."""
+    status = (fixture.get("fixture_status") or "NON_EVALUABLE").strip().upper()
+    reason = (fixture.get("non_evaluable_reason") or "").strip()
+    interim = (fixture.get("score_at_abandonment") or "").strip()
+    detail = reason
+    if interim:
+        detail = (detail + "; " if detail else "") + "score au moment de l'arrêt: " + interim
+    return {
+        "betclic_match_id": str(match["match_id"]),
+        "betclic_match": match["match_name"] or "",
+        "betclic_competition": match["competition_name"] or "",
+        "betclic_date": match["match_date"] or "",
+        "provider": "private_status_registry",
+        "provider_match_id": "",
+        "provider_competition": "",
+        "provider_match": "",
+        "provider_date": "",
+        "score": "",
+        "home_similarity": "",
+        "away_similarity": "",
+        "date_delta_hours": "",
+        "candidate_score": "",
+        "rank": "",
+        "decision": "NON_EVALUABLE_" + status,
+        "results_in_window": 0,
+        "football_data_in_window": 0,
+        "sportscore_in_window": 0,
+        "espn_in_window": 0,
+        "squad_compatible_in_window": 0,
+        "team_similarity_qualified": 0,
+        "diagnostic_reason": "NON_EVALUABLE_NO_FINAL_SCORE",
+        "best_rejected_provider": "private_status_registry",
+        "best_rejected_match": detail,
+        "best_rejected_date": "",
+        "best_home_similarity": "",
+        "best_away_similarity": "",
+    }
+
+
 def main():
     if not DB.is_file():
         raise SystemExit("Base SQLite absente.")
@@ -400,6 +457,8 @@ def main():
     candidates, unmatched, review, non_evaluable = [], [], [], []
     manual_confirmed_ids = load_manual_confirmed_ids()
     manual_confirmed_skipped = 0
+    non_evaluable_fixtures = load_non_evaluable_fixtures()
+    non_evaluable_fixture_skipped = 0
     parsed_results = [(r, parse_date(r["utc_date"])) for r in results]
     parsed_results = [(r, d) for r, d in parsed_results if d is not None]
 
@@ -424,6 +483,11 @@ def main():
         # comme "sans candidat" simplement parce que les noms fournisseurs diffèrent.
         if str(b["match_id"]) in manual_confirmed_ids:
             manual_confirmed_skipped += 1
+            continue
+        non_evaluable_fixture = non_evaluable_fixtures.get(str(b["match_id"]))
+        if non_evaluable_fixture:
+            non_evaluable.append(build_non_evaluable_report_row(b, non_evaluable_fixture))
+            non_evaluable_fixture_skipped += 1
             continue
         bh, ba = split_teams(b["match_name"])
         bd = parse_date(b["match_date"])
@@ -594,6 +658,7 @@ def main():
             100 * historical_named_competitions / len(historical_fixtures), 2
         ) if historical_fixtures else 0.0,
         "manual_confirmed_skipped_current_matches": manual_confirmed_skipped,
+        "non_evaluable_fixture_registry_skipped": non_evaluable_fixture_skipped,
         "historical_unmatched_matches": len(historical_unmatched),
         "upcoming_or_recent_unmatched_matches": len(upcoming_unmatched),
         "historical_candidates_to_review": len(historical_review),
@@ -620,6 +685,7 @@ def main():
     print("Lignes candidates :", len(candidates))
     print("A examiner :", len(review))
     print("Validations manuelles sourcées exclues des non-rapprochés :", manual_confirmed_skipped)
+    print("Fixtures reportées non évaluables (report privé) :", non_evaluable_fixture_skipped)
     print("Sans candidat :", len(unmatched))
     print("REPARTITION DES CAUSES (sans noms de matchs) :", dict(sorted(Counter(row["diagnostic_reason"] for row in unmatched).items())))
     print("Non evaluables / ID absent :", len(non_evaluable))
