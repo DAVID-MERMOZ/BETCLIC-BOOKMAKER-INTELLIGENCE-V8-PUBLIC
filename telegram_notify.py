@@ -80,11 +80,11 @@ def write_delivery_status(status, result=None, error=None, source_key=None,
 
 
 def handle_delivery_error(exc, state_path=STATE_PATH,
-                          status_path=DELIVERY_STATUS_PATH):
+                          status_path=DELIVERY_STATUS_PATH, source_key=None):
     """Classify a Telegram error without replaying an ambiguous delivery."""
     status = "DELIVERY_UNCERTAIN" if exc.delivery_uncertain else "FAILED_DEFINITE"
     write_delivery_status(status, error=exc, state_path=state_path,
-                          status_path=status_path)
+                          status_path=status_path, source_key=source_key)
     return 0 if exc.delivery_uncertain else 1
 
 
