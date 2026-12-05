@@ -680,7 +680,7 @@ class TelegramHybridDedupTests(unittest.TestCase):
         marker = "      - name: Executer la collecte Betclic"
         self.assertIn(marker, workflow)
         block = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
-        self.assertIn("timeout-minutes: 10", block)
+        self.assertIn("timeout-minutes: 15", block)
         self.assertIn("continue-on-error: true", block)
 
     def test_pilot_does_not_block_production_concurrency_group(self):
