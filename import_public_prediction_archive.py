@@ -1,6 +1,6 @@
 """Import forecast-only snapshots from the private archive into the private DB.
 
-The public archive is sanitized; this script imports only prediction-time fields.
+The private forecast archive is sanitized; this script imports only prediction-time fields.
 It never imports result labels or private validation links. Existing private rows
 are preserved through INSERT OR IGNORE on (workflow_run_id, match_id).
 """
@@ -27,7 +27,7 @@ REQUIRED = {
 def import_snapshots(archive_db=ARCHIVE_DB, private_db=PRIVATE_DB):
     archive_db, private_db = Path(archive_db), Path(private_db)
     if not archive_db.is_file() or not private_db.is_file():
-        raise FileNotFoundError("Base publique ou base privée introuvable; import annulé.")
+        raise FileNotFoundError("Archive privée ou base privée introuvable; import annulé.")
     with sqlite3.connect(private_db) as dst:
         ensure_schema(dst)
         dst.execute("ATTACH DATABASE ? AS public_archive", (str(archive_db.resolve()),))
