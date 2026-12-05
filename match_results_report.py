@@ -132,6 +132,42 @@ TEAM_ALIASES = {
     "remo pa": "remo",
     "corinthians sp": "corinthians paulista",
     "al wahda uae": "al wahda abu dhabi",
+    # Alias exacts conservateurs issus de l'audit des 518 fixtures sans rapprochement (05/12/2026).
+    # Ils ne changent ni les seuils 0.80/0.75, ni la fenêtre temporelle, ni le sens domicile/extérieur.
+    "hull": "hull city",
+    "brighton": "brighton hove albion",
+    "brighton and hove albion": "brighton hove albion",
+    "bologna": "bologna 1909",
+    "udinese": "udinese calcio",
+    "sassuolo": "us sassuolo calcio",
+    "genoa": "genoa cfc",
+    "rennes": "stade rennais",
+    "milan ac": "ac milan",
+    "frosinone": "frosinone calcio",
+    "salzbourg": "red bull salzburg",
+    "salzburg": "red bull salzburg",
+    "olympiakos": "olympiacos piraeus",
+    "brann bergen": "brann",
+    "agf aarhus": "agf aarhus",
+    "aarhus agf": "agf aarhus",
+    "egnatia": "egnatia rrogozhine",
+    "kf egnatia rrogozhine": "egnatia rrogozhine",
+    "kuopio ps": "kups",
+    "kups": "kups",
+    "levy bereg kiev": "livyi bereh",
+    "livyi bereh": "livyi bereh",
+    "willem": "willem tilburg",
+    "obolon kiev": "obolon kyiv",
+    "obolon kyiv": "obolon kyiv",
+    "zorya louhansk": "zorya luhansk",
+    "zorya": "zorya luhansk",
+    "brabrand": "brabrand if",
+    "bahia ba": "bahia salvador ba",
+    "atletico mineiro mg": "ca mineiro",
+    "deportivo toluca": "toluca",
+    "toluca": "toluca",
+    "guadalajara chivas": "deportivo guadalajara",
+    "deportivo guadalajara": "deportivo guadalajara",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
@@ -184,6 +220,9 @@ def parse_date(value):
 def squad_profile(value):
     """Retourne les marqueurs d'équipe (féminine, jeunes, réserve)."""
     tokens = set(_normalized_tokens(value))
+    # "Willem II" est le nom du club néerlandais, pas une équipe réserve.
+    if {"willem", "ii"}.issubset(tokens):
+        tokens.discard("ii")
     return {category for token, category in SQUAD_MARKERS.items() if token in tokens}
 
 
