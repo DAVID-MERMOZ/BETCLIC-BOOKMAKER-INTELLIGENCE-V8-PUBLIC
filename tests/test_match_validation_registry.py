@@ -12,7 +12,7 @@ class RegistryTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.source = self.root / "review.csv"
         self.registry = self.root / "registry.csv"
-        self.fields = ["betclic_match_id", "betclic_match", "betclic_date",
+        self.fields = ["betclic_match_id", "betclic_match", "betclic_competition", "betclic_date",
                        "provider", "provider_match_id", "provider_competition",
                        "provider_match", "provider_date", "score",
                        "home_similarity", "away_similarity", "date_delta_hours",
@@ -33,7 +33,7 @@ class RegistryTests(unittest.TestCase):
 
     def row(self, provider="sportscore", pid="match-1"):
         return dict(betclic_match_id="bet-1", betclic_match="A - B",
-                    betclic_date="2026-11-20T12:00:00Z", provider=provider,
+                    betclic_competition="League", betclic_date="2026-11-20T12:00:00Z", provider=provider,
                     provider_match_id=pid, provider_competition="League",
                     provider_match="A - B", provider_date="2026-11-20T12:00:00Z",
                     score="1-0", home_similarity="1", away_similarity="1",
@@ -46,6 +46,7 @@ class RegistryTests(unittest.TestCase):
         row = self.read_registry()[0]
         self.assertEqual(row["validation_status"], "PENDING")
         self.assertEqual(row["source_run_id"], "101")
+        self.assertEqual(row["betclic_competition"], "League")
 
     def test_manual_decision_survives_refresh(self):
         self.write_source([self.row()])
