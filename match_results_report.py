@@ -172,6 +172,20 @@ TEAM_ALIASES = {
     "hapoel jerusalem": "hapoel jerusalem",
     "nk publikum celje": "nk celje",
     "nk celje": "nk celje",
+    # Variantes exactes confirmees par les federations/ligues et les clubs (05/12/2026).
+    "dunkerque": "usl dunkerque",
+    "hibernians paola": "hibernians",
+    "dungannon": "dungannon swifts",
+    "ballymena": "ballymena united",
+    "apoel nicosie": "apoel nicosia",
+    "olympiakos nicosie": "olympiakos nicosia",
+    "ujpest budapest": "ujpest",
+    "paksi se": "paksi",
+    "epicentr dunaivtsi": "epitsentr dunayivtsi",
+    "japon": "japan",
+    "bresil": "brazil",
+    "norvege": "norway",
+    "pays de galles": "wales",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.
