@@ -561,9 +561,13 @@ def main():
          for name, count in sorted(competition_counts.items(), key=lambda item: (-item[1], item[0]))],
         ["competition_name", "unmatched_matches"],
     )
-    total_matches = len(betclic)
+    football_matches = [
+        match for match in betclic
+        if (match["sport"] or "").lower() == "football"
+    ]
+    total_matches = len(football_matches)
     named_competitions = sum(
-        1 for match in betclic
+        1 for match in football_matches
         if (match["competition_name"] or "").strip()
     )
     historical_summary = {
