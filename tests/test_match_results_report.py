@@ -58,6 +58,43 @@ class MatchReportTests(unittest.TestCase):
                 self.assertEqual(norm(short_name), norm(provider_name))
                 self.assertEqual(similarity(short_name, provider_name), 1.0)
 
+    def test_december_audit_exact_club_variants_normalize_without_threshold_changes(self):
+        aliases = [
+            ("Hull", "Hull City FC"),
+            ("Brighton", "Brighton & Hove Albion"),
+            ("Bologna", "Bologna FC 1909"),
+            ("Udinese", "Udinese Calcio"),
+            ("Sassuolo", "US Sassuolo Calcio"),
+            ("Genoa", "Genoa CFC"),
+            ("Rennes", "Stade Rennais FC"),
+            ("Milan AC", "AC Milan"),
+            ("Frosinone", "Frosinone Calcio"),
+            ("Salzbourg", "Red Bull Salzburg"),
+            ("Olympiakos", "Olympiacos Piraeus"),
+            ("Brann-Bergen", "Brann"),
+            ("AGF Aarhus", "Aarhus AGF"),
+            ("Egnatia", "KF Egnatia Rrogozhine"),
+            ("Kuopio PS", "KuPS"),
+            ("Levy Bereg Kiev", "FC Livyi Bereh"),
+            ("Willem II", "Willem II Tilburg"),
+            ("Obolon Kiev", "Obolon Kyiv"),
+            ("Zorya Louhansk", "Zorya"),
+            ("Brabrand IF", "Brabrand"),
+            ("Bahia - BA", "Bahia Salvador BA"),
+            ("Atlético Mineiro - MG", "Atlético Mineiro"),
+            ("Deportivo Toluca", "Toluca"),
+            ("Guadalajara Chivas", "Club Deportivo Guadalajara"),
+        ]
+        for short_name, provider_name in aliases:
+            with self.subTest(short_name=short_name):
+                self.assertEqual(norm(short_name), norm(provider_name))
+                self.assertEqual(similarity(short_name, provider_name), 1.0)
+
+    def test_new_aliases_do_not_remove_squad_identity_or_match_partials(self):
+        self.assertFalse(squad_compatible("Hull City B", "Hull City"))
+        self.assertNotEqual(norm("Brighton Academy"), norm("Brighton & Hove Albion"))
+        self.assertNotEqual(norm("Genoa United"), norm("Genoa CFC"))
+
     def test_aliases_are_exact_not_partial(self):
         self.assertNotEqual(norm("QPR United"), norm("Queens Park Rangers"))
         self.assertNotEqual(norm("Naples United"), norm("SSC Napoli"))
