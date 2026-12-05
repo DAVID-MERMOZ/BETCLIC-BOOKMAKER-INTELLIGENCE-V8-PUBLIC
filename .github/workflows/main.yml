@@ -124,17 +124,28 @@ jobs:
             exit 1
           fi
 
-      - name: Restaurer la base d'apprentissage depuis la Release publique
+      - name: Restaurer l'archive privee des predictions (migration incluse)
         env:
-          GH_TOKEN: ${{ github.token }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p data
           asset=/tmp/betclic_prediction_learning.db.gz
-          if gh release view betclic-learning-public-latest --repo ${{ github.repository }} >/dev/null 2>&1; then
-            gh release download betclic-learning-public-latest --repo ${{ github.repository }} \
+          rm -f "$asset" data/betclic_prediction_learning.db.tmp
+          if GH_TOKEN="$PRIVATE_REPO_TOKEN" gh release view betclic-learning-private-latest --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 >/dev/null 2>&1; then
+            echo "Restauration de l'archive privee des predictions."
+            GH_TOKEN="$PRIVATE_REPO_TOKEN" gh release download betclic-learning-private-latest \
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
               --pattern "betclic_prediction_learning.db.gz" --dir /tmp
-            test -s "$asset"
+          elif GH_TOKEN="$GITHUB_TOKEN" gh release view betclic-learning-public-latest --repo ${{ github.repository }} >/dev/null 2>&1; then
+            echo "Migration initiale de l'ancienne archive publique vers le stockage prive."
+            GH_TOKEN="$GITHUB_TOKEN" gh release download betclic-learning-public-latest --repo ${{ github.repository }} \
+              --pattern "betclic_prediction_learning.db.gz" --dir /tmp
+          else
+            echo "Aucune archive precedente; une base neuve sera creee."
+          fi
+          if test -s "$asset"; then
             gzip -t "$asset"
             gzip -dc "$asset" > data/betclic_prediction_learning.db.tmp
             python - <<'PY'
@@ -146,13 +157,9 @@ jobs:
               assert result == "ok", result
               assert c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='prediction_history'").fetchone()
           p.replace("data/betclic_prediction_learning.db")
-          print("Base publique restaurée et contrôlée.")
+          print("Archive de predictions restauree et controlee.")
           PY
-            rm -f "$asset"
-          else
-            echo "Première exécution : aucune Release publique, base neuve."
           fi
-
       - name: Purger l'archive publique avant tout apprentissage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -330,9 +337,10 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: python prediction_learning_store.py
 
-      - name: Sauvegarder la base d'apprentissage dans une Release publique
+      - name: Sauvegarder l'archive privee des predictions pre-match
         env:
-          GH_TOKEN: ${{ github.token }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test -s data/betclic_prediction_learning.db
@@ -342,17 +350,23 @@ jobs:
           with sqlite3.connect(f"file:{__import__('pathlib').Path(p).resolve()}?mode=ro", uri=True) as c:
               assert c.execute("PRAGMA quick_check").fetchone()[0] == "ok"
               assert c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='prediction_history'").fetchone()
+              assert not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='validated_match_links'").fetchone()
+              assert c.execute("SELECT COUNT(*) FROM prediction_history WHERE actual_outcome IS NOT NULL OR actual_home_score IS NOT NULL OR actual_away_score IS NOT NULL").fetchone()[0] == 0
           PY
           gzip -n -c data/betclic_prediction_learning.db > /tmp/betclic_prediction_learning.db.gz
-          if ! gh release view betclic-learning-public-latest --repo ${{ github.repository }} >/dev/null 2>&1; then
-            gh release create betclic-learning-public-latest --repo ${{ github.repository }} \
-              --title "BETCLIC prediction learning database" \
-              --notes "Snapshots de prédictions et résultats évalués. Aucune donnée secrète."
+          if ! GH_TOKEN="$PRIVATE_REPO_TOKEN" gh release view betclic-learning-private-latest --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 >/dev/null 2>&1; then
+            GH_TOKEN="$PRIVATE_REPO_TOKEN" gh release create betclic-learning-private-latest \
+              --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 \
+              --title "BETCLIC private pre-match prediction archive" \
+              --notes "Snapshots pre-match uniquement. Aucun resultat final, lien de validation prive ou secret."
           fi
-          gh release upload betclic-learning-public-latest /tmp/betclic_prediction_learning.db.gz \
-            --repo ${{ github.repository }} --clobber
+          GH_TOKEN="$PRIVATE_REPO_TOKEN" gh release upload betclic-learning-private-latest /tmp/betclic_prediction_learning.db.gz \
+            --repo DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8 --clobber
           rm -f /tmp/betclic_prediction_learning.db.gz
-
+          if GH_TOKEN="$GITHUB_TOKEN" gh release view betclic-learning-public-latest --repo ${{ github.repository }} >/dev/null 2>&1; then
+            GH_TOKEN="$GITHUB_TOKEN" gh release delete betclic-learning-public-latest --repo ${{ github.repository }} --cleanup-tag --yes
+            echo "Ancienne release publique supprimee apres migration privee reussie."
+          fi
       - name: Detecter les changements de cotes sans modifier la base
         run: python lightweight_change_collector.py
 
@@ -566,26 +580,16 @@ jobs:
       - name: Produire le resume de rapprochement agrege (sans noms ni identifiants)
         run: python reconciliation_summary.py
 
-      - name: Publier les rapports et le modele experimental
-        if: always() && (hashFiles('reports/prediction_feedback_status.csv') != '' || hashFiles('reports/market_divergence_learning_status.json') != '' || hashFiles('reports/prediction_history_evaluation.csv') != '' || hashFiles('reports/hybrid_market_form_experiment.json') != '')
+      - name: Publier uniquement les indicateurs agreges non sensibles
+        if: always() && (hashFiles('reports/market_divergence_learning_status.json') != '' || hashFiles('reports/reconciliation_summary.json') != '' || hashFiles('reports/history_growth.json') != '' || hashFiles('reports/hybrid_market_form_experiment.json') != '' || hashFiles('reports/model_release_decision.json') != '')
         uses: actions/upload-artifact@v4
         with:
-          name: betclic-model-and-reports-${{ github.run_id }}
+          name: betclic-aggregate-reports-${{ github.run_id }}
           path: |
-            reports/prediction_feedback_status.csv
             reports/market_divergence_learning_status.json
-            reports/prediction_history_evaluation.csv
             reports/reconciliation_summary.json
-            reports/confirmed_prediction_overlap.csv
             reports/history_growth.json
             reports/hybrid_market_form_experiment.json
             reports/model_release_decision.json
-            reports/team_form_predictions.csv
-            reports/upcoming_team_history_gaps.csv
-            reports/team_form_oof_predictions.csv
-            reports/todays_sample_predictions.csv
-            reports/telegram_prediction_state.json
-            artifacts/team_form_model.joblib
           if-no-files-found: warn
           retention-days: 30
-
