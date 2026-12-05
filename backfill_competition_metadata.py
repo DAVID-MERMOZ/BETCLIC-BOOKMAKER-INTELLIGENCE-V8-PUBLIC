@@ -238,8 +238,9 @@ def run_backfill(db_path=DB_PATH, limit=DEFAULT_LIMIT, apply=True,
         "max_workers": MAX_WORKERS,
         "writes_policy": "FILL_NULL_COMPETITION_NAME_ONLY" if apply else "NO_DATABASE_WRITES",
     }
-    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+    report_path = Path(report_path)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
     print("COMPETITION_METADATA_BACKFILL", report)
     return report
