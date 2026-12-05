@@ -1,6 +1,6 @@
-"""Import forecast-only snapshots from the public archive into the private DB.
+"""Import forecast-only snapshots from the private archive into the private DB.
 
-The public archive is sanitized; this script imports only prediction-time fields.
+The private forecast archive is sanitized; this script imports only prediction-time fields.
 It never imports result labels or private validation links. Existing private rows
 are preserved through INSERT OR IGNORE on (workflow_run_id, match_id).
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from prediction_history import ensure_schema
 
-PUBLIC_DB = Path("data/betclic_prediction_learning.db")
+ARCHIVE_DB = Path("data/betclic_prediction_learning.db")
 PRIVATE_DB = Path("data/betclic_history.db")
 
 EXCLUDED = {
@@ -24,13 +24,13 @@ REQUIRED = {
 }
 
 
-def import_snapshots(public_db=PUBLIC_DB, private_db=PRIVATE_DB):
-    public_db, private_db = Path(public_db), Path(private_db)
-    if not public_db.is_file() or not private_db.is_file():
-        raise FileNotFoundError("Base publique ou base privée introuvable; import annulé.")
+def import_snapshots(archive_db=ARCHIVE_DB, private_db=PRIVATE_DB):
+    archive_db, private_db = Path(archive_db), Path(private_db)
+    if not archive_db.is_file() or not private_db.is_file():
+        raise FileNotFoundError("Archive privée ou base privée introuvable; import annulé.")
     with sqlite3.connect(private_db) as dst:
         ensure_schema(dst)
-        dst.execute("ATTACH DATABASE ? AS public_archive", (str(public_db.resolve()),))
+        dst.execute("ATTACH DATABASE ? AS public_archive", (str(archive_db.resolve()),))
         tables = {r[0] for r in dst.execute(
             "SELECT name FROM public_archive.sqlite_master WHERE type='table'")}
         if "prediction_history" not in tables:
@@ -85,7 +85,7 @@ def import_snapshots(public_db=PUBLIC_DB, private_db=PRIVATE_DB):
               "archive_run_rows_present": imported,
               "previous_private_total": before,
               "result_fields_imported": False}
-    print("IMPORT ARCHIVE PUBLIQUE -> BASE PRIVEE :", result)
+    print("IMPORT ARCHIVE PRE-MATCH -> BASE PRIVEE :", result)
     return result
 
 

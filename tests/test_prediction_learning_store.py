@@ -7,7 +7,7 @@ from pathlib import Path
 from prediction_learning_store import persist_and_evaluate
 
 
-class PublicForecastArchiveTests(unittest.TestCase):
+class PrivateForecastArchiveTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)

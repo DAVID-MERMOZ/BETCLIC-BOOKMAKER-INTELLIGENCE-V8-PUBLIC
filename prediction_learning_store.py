@@ -1,4 +1,4 @@
-"""Persistent public archive for immutable pre-match forecast snapshots.
+"""Persistent private archive for immutable pre-match forecast snapshots.
 
 Only prediction-time fields are copied from the generated CSV. Private result links
 and final scores are never read or published here. Schema upgrades are additive.
@@ -100,7 +100,7 @@ def ensure_schema(conn):
     """)
 
 
-def sanitize_public_archive(conn):
+def sanitize_forecast_archive(conn):
     """Remove result/link data that could have originated in the private DB."""
     conn.execute("DROP TABLE IF EXISTS validated_match_links")
     conn.execute("""
@@ -140,7 +140,7 @@ def persist_and_evaluate(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
 
     with sqlite3.connect(db_path) as conn:
         ensure_schema(conn)
-        sanitize_public_archive(conn)
+        sanitize_forecast_archive(conn)
         inserted = 0
         for row in rows:
             try:
@@ -191,7 +191,7 @@ def persist_and_evaluate(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
               "database": str(db_path),
               "result_source": "PRIVATE_DB_NOT_READ",
               "archived_prediction_fields": len(EXTRA_COLUMNS)}
-    print("ARCHIVE PUBLIC DES PREDICTIONS :", result, flush=True)
+    print("ARCHIVE PRIVEE DES PREDICTIONS :", result, flush=True)
     return result
 
 
