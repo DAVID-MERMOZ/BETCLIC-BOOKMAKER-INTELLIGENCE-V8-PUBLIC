@@ -47,7 +47,7 @@ def load_manual_validated_result_rows(conn):
             continue
         if parse_date(match_date) != fixture[1]:
             continue
-        urls = re.findall(r"https?://[^\\s;]+", str(notes or ""))
+        urls = re.findall(r"https?://[^\s;]+", str(notes or ""))
         if len(urls) < 2 or "UNRESOLVED_SOURCE_CONFLICT" in str(notes or ""):
             continue
         try:
