@@ -105,5 +105,13 @@ class ModelReleaseGateTests(unittest.TestCase):
         self.assertFalse(result["production_enabled"])
 
 
+    def test_blocks_selected_weight_not_present_in_experiment(self):
+        report = self._report()
+        report["final_holdout"]["selected_weight"] = 0.7
+        result = self._run(report)
+        self.assertEqual(result["decision"], "BLOCKED")
+        self.assertEqual(result["reason"], "FINAL_HOLDOUT_SELECTED_WEIGHT_NOT_TESTED")
+
+
 if __name__ == "__main__":
     unittest.main()
