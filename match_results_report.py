@@ -156,7 +156,7 @@ TEAM_ALIASES = {
     "kups": "kups",
     "levy bereg kiev": "livyi bereh",
     "livyi bereh": "livyi bereh",
-    "willem ii": "willem ii tilburg",
+    "willem": "willem tilburg",
     "obolon kiev": "obolon kyiv",
     "obolon kyiv": "obolon kyiv",
     "zorya louhansk": "zorya luhansk",
@@ -220,6 +220,9 @@ def parse_date(value):
 def squad_profile(value):
     """Retourne les marqueurs d'équipe (féminine, jeunes, réserve)."""
     tokens = set(_normalized_tokens(value))
+    # "Willem II" est le nom du club néerlandais, pas une équipe réserve.
+    if {"willem", "ii"}.issubset(tokens):
+        tokens.discard("ii")
     return {category for token, category in SQUAD_MARKERS.items() if token in tokens}
 
 
