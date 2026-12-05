@@ -13,14 +13,29 @@ class PublicDataSafetyTests(unittest.TestCase):
     def test_main_workflow_uploads_only_aggregate_reports(self):
         workflow = (ROOT / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
         artifact = workflow.split(
-            "name: betclic-model-and-reports-", 1
+            "name: betclic-aggregate-reports-", 1
         )[1].split("if-no-files-found", 1)[0]
-        self.assertIn("reports/prediction_feedback_status.csv", artifact)
-        self.assertIn("reports/prediction_history_evaluation.csv", artifact)
-        self.assertNotIn("reports/*.csv", artifact)
-        self.assertNotIn("artifacts/*.joblib", artifact)
-        self.assertNotIn("reports/*.csv", workflow)
-        self.assertNotIn("artifacts/*.joblib", workflow)
+        for required in (
+            "reports/market_divergence_learning_status.json",
+            "reports/reconciliation_summary.json",
+            "reports/history_growth.json",
+            "reports/hybrid_market_form_experiment.json",
+            "reports/model_release_decision.json",
+        ):
+            self.assertIn(required, artifact)
+        for forbidden in (
+            "prediction_feedback_status.csv",
+            "prediction_history_evaluation.csv",
+            "confirmed_prediction_overlap.csv",
+            "team_form_predictions.csv",
+            "team_form_oof_predictions.csv",
+            "todays_sample_predictions.csv",
+            "upcoming_team_history_gaps.csv",
+            "telegram_prediction_state.json",
+            "team_form_model.joblib",
+            "match_validation_registry.csv",
+        ):
+            self.assertNotIn(forbidden, artifact)
 
     def test_pilot_workflow_does_not_publish_private_fixture_artifacts(self):
         workflow = (ROOT / ".github" / "workflows" / "pilot-validation.yml").read_text(
@@ -48,7 +63,7 @@ class PublicDataSafetyTests(unittest.TestCase):
         self.assertIn("git -C /tmp/betclic-private-validation push", section)
         self.assertNotIn("actions/upload-artifact", section)
         self.assertNotIn("reports/match_validation_registry.csv", workflow.split(
-            "name: betclic-model-and-reports-", 1
+            "name: betclic-aggregate-reports-", 1
         )[1].split("if-no-files-found", 1)[0])
 
     def test_public_human_validation_registry_is_not_tracked(self):
@@ -109,17 +124,23 @@ class PublicDataSafetyTests(unittest.TestCase):
 
     def test_public_learning_archive_is_sanitized_before_model_training(self):
         workflow = (ROOT / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
-        restore = workflow.index("name: Restaurer la base d'apprentissage depuis la Release publique")
-        sanitize = workflow.index("name: Purger l'archive publique avant tout apprentissage")
+        restore = workflow.index("name: Restaurer l'archive privee des predictions (migration incluse)")
+        import_archive = workflow.index("name: Importer les snapshots pre-match de l'archive privee dans la base privee")
         train = workflow.index("name: Evaluer le modele independant de forme des equipes")
-        self.assertLess(restore, sanitize)
-        self.assertLess(sanitize, train)
-        section = workflow.split(
-            "name: Purger l'archive publique avant tout apprentissage", 1
-        )[1].split("name: Verifier la couverture Football-Data", 1)[0]
-        self.assertIn("sanitize_public_archive", section)
-        self.assertIn("gh release upload", section)
-        self.assertNotIn("betclic_history.db", section)
+        save = workflow.index("name: Sauvegarder l'archive privee des predictions pre-match")
+        self.assertLess(restore, import_archive)
+        self.assertLess(import_archive, train)
+        self.assertLess(train, save)
+        store = (ROOT / "prediction_learning_store.py").read_text(encoding="utf-8")
+        importer = (ROOT / "import_public_prediction_archive.py").read_text(encoding="utf-8")
+        self.assertIn("sanitize_forecast_archive", store)
+        self.assertIn("ARCHIVE_DB", importer)
+        self.assertIn("betclic-learning-private-latest", workflow)
+        self.assertIn("DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8", workflow)
+        self.assertIn("gh release delete betclic-learning-public-latest", workflow)
+        self.assertIn("validated_match_links", workflow)
+        self.assertIn("actual_outcome", workflow)
+        self.assertNotIn("gh release upload betclic-learning-public-latest", workflow)
 
     def test_database_diagnostic_does_not_dump_sqlite_rows(self):
         source = (ROOT / "database_diagnostic.py").read_text(encoding="utf-8")
