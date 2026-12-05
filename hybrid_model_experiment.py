@@ -13,6 +13,9 @@ OUT=Path("reports/hybrid_market_form_experiment.json")
 MIN_TRAIN=80
 MIN_CALIBRATION_HISTORY=30
 ECE_TOLERANCE_VS_MARKET=0.02
+SELECTION_RATIO=0.70
+MIN_SELECTION_N=60
+MIN_FINAL_HOLDOUT_N=30
 TEMPERATURE_GRID=tuple(i / 100 for i in range(70, 201, 5)) + (2.25, 2.5)
 WEIGHTS=(0.05,0.10,0.15,0.20,0.30,0.40,0.50)
 
@@ -68,6 +71,89 @@ def fit_temperature(history):
     return min(candidates)[2]
 
 
+def evaluate_final_holdout(predictions, market_predictions, team_predictions,
+                            evaluation_kickoffs):
+    """Select blend weight on the first chronological segment; evaluate once on
+    the untouched later segment. Simultaneous kickoff groups stay together.
+    Temperature calibration remains online and uses only labels available
+    before each forecast cutoff.
+    """
+    n = len(market_predictions)
+    split = int(n * SELECTION_RATIO)
+    while (0 < split < n and evaluation_kickoffs[split] ==
+            evaluation_kickoffs[split - 1]):
+        split += 1
+    selection_n = split
+    holdout_n = n - split
+    base = {
+        "method": "chronological_70_30_weight_selection_then_final_holdout",
+        "selection_n": selection_n,
+        "holdout_n": holdout_n,
+        "selected_weight": None,
+        "passes_all_gates": False,
+        "selection_ratio": SELECTION_RATIO,
+        "ece_tolerance_vs_market": ECE_TOLERANCE_VS_MARKET,
+    }
+    if selection_n < MIN_SELECTION_N or holdout_n < MIN_FINAL_HOLDOUT_N:
+        return {**base, "reason": "INSUFFICIENT_SELECTION_OR_FINAL_HOLDOUT_SAMPLE"}
+
+    selection_market = score_metrics(market_predictions[:split])
+    selection_team = score_metrics(team_predictions[:split])
+    eligible = []
+    selection_metrics = {}
+    for weight, rows in predictions.items():
+        metrics = score_metrics(rows[:split])
+        selection_metrics[str(weight)] = metrics
+        ece = metrics.get("ece_top_label")
+        if ece is None:
+            continue
+        beats_both = (
+            metrics["brier_score"] < selection_market["brier_score"]
+            and metrics["log_loss"] < selection_market["log_loss"]
+            and metrics["brier_score"] < selection_team["brier_score"]
+            and metrics["log_loss"] < selection_team["log_loss"]
+        )
+        if beats_both and ece <= selection_market["ece_top_label"] + ECE_TOLERANCE_VS_MARKET:
+            eligible.append((metrics["log_loss"], metrics["brier_score"],
+                             ece, float(weight)))
+    if not eligible:
+        return {
+            **base,
+            "reason": "NO_BLEND_PASSED_SELECTION_SEGMENT_GATES",
+            "selection_market_metrics": selection_market,
+            "selection_team_form_metrics": selection_team,
+            "selection_blend_metrics": selection_metrics,
+        }
+
+    selected_weight = min(eligible)[3]
+    selected_key = str(selected_weight)
+    holdout_candidate = score_metrics(predictions[selected_key][split:])
+    holdout_market = score_metrics(market_predictions[split:])
+    holdout_team = score_metrics(team_predictions[split:])
+    ece = holdout_candidate.get("ece_top_label")
+    holdout_pass = (
+        holdout_candidate["brier_score"] < holdout_market["brier_score"]
+        and holdout_candidate["log_loss"] < holdout_market["log_loss"]
+        and holdout_candidate["brier_score"] < holdout_team["brier_score"]
+        and holdout_candidate["log_loss"] < holdout_team["log_loss"]
+        and ece is not None
+        and ece <= holdout_market["ece_top_label"] + ECE_TOLERANCE_VS_MARKET
+    )
+    return {
+        **base,
+        "selected_weight": selected_weight,
+        "selection_market_metrics": selection_market,
+        "selection_team_form_metrics": selection_team,
+        "selection_blend_metrics": selection_metrics,
+        "selected_weight_selection_metrics": selection_metrics[selected_key],
+        "holdout_candidate_metrics": holdout_candidate,
+        "holdout_market_metrics": holdout_market,
+        "holdout_team_form_metrics": holdout_team,
+        "passes_all_gates": bool(holdout_pass),
+        "reason": "FINAL_HOLDOUT_PASSED" if holdout_pass else "FINAL_HOLDOUT_FAILED",
+    }
+
+
 def make_model():
     return Pipeline([("scale",StandardScaler()),
       ("clf",LogisticRegression(C=0.01,solver="lbfgs",max_iter=3000,random_state=42))])
@@ -97,6 +183,7 @@ def run():
     temperatures={w:[] for w in WEIGHTS}
     market_preds=[]
     team_preds=[]
+    evaluation_kickoffs=[]
     for i in range(MIN_TRAIN,len(joined)):
         test=joined[i]
         train=chronological_training_rows(joined,test)
@@ -109,6 +196,7 @@ def run():
         market=test["market"]
         team_preds.append({"outcome":test["outcome"],"probs":team})
         market_preds.append({"outcome":test["outcome"],"probs":market})
+        evaluation_kickoffs.append(test["kickoff"])
         for w in WEIGHTS:
             blended={c:(1-w)*float(market[c])+w*team[c] for c in CLASSES}
             z=sum(blended.values())
@@ -160,11 +248,16 @@ def run():
         if beats_both and ece_ok:
             calibrated_eligible.append(float(w))
     result["calibrated_weights_better_on_all_gates"]=calibrated_eligible
+    result["final_holdout"]=evaluate_final_holdout(
+        predictions,market_preds,team_preds,evaluation_kickoffs)
     result["calibration_policy"]={
         "method":"online_multiclass_temperature_scaling",
         "minimum_prior_oof_predictions":MIN_CALIBRATION_HISTORY,
         "availability_embargo_hours":3,
         "ece_tolerance_vs_market":ECE_TOLERANCE_VS_MARKET,
+        "final_holdout_selection_ratio":SELECTION_RATIO,
+        "minimum_selection_n":MIN_SELECTION_N,
+        "minimum_final_holdout_n":MIN_FINAL_HOLDOUT_N,
         "production_enabled":False}
     result["status"]="BLEND_EXPERIMENT_COMPLETED"
     result["best_weight_by_log_loss"]=min(result["blend_metrics"],
