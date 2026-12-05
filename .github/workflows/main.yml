@@ -632,7 +632,7 @@ jobs:
         run: python reconciliation_summary.py
 
       - name: Publier uniquement les indicateurs agreges non sensibles
-        if: always() && (hashFiles('reports/market_divergence_learning_status.json') != '' || hashFiles('reports/reconciliation_summary.json') != '' || hashFiles('reports/history_growth.json') != '' || hashFiles('reports/hybrid_market_form_experiment.json') != '' || hashFiles('reports/model_release_decision.json') != '')
+        if: always() && (hashFiles('reports/market_divergence_learning_status.json') != '' || hashFiles('reports/reconciliation_summary.json') != '' || hashFiles('reports/history_growth.json') != '' || hashFiles('reports/hybrid_market_form_experiment.json') != '' || hashFiles('reports/model_release_decision.json') != '' || hashFiles('reports/telegram_delivery_status.json') != '')
         uses: actions/upload-artifact@v4
         with:
           name: betclic-aggregate-reports-${{ github.run_id }}
@@ -642,5 +642,6 @@ jobs:
             reports/history_growth.json
             reports/hybrid_market_form_experiment.json
             reports/model_release_decision.json
+            reports/telegram_delivery_status.json
           if-no-files-found: warn
           retention-days: 30
