@@ -413,7 +413,12 @@ def main():
         raise SystemExit("--apply requires BETCLIC_BACKFILL_APPROVED=YES")
     public_runs = list_runs(PUBLIC_REPO)
     private_runs = list_runs(PRIVATE_REPO)
-    runs = list_run_sources()
+    runs = [
+        (repo, run_id, created_at)
+        for repo, source_runs in ((PUBLIC_REPO, public_runs), (PRIVATE_REPO, private_runs))
+        for run_id, created_at in source_runs
+    ]
+    runs.sort(key=lambda item: item[2], reverse=True)
     scanned = artifacts_seen = rows = inserted = skipped_checkpoint = 0
     run_scan_errors = artifact_download_errors = runs_checkpointed = 0
     details = []
@@ -487,6 +492,7 @@ def main():
         "run_scan_errors": run_scan_errors,
         "artifact_download_errors": artifact_download_errors,
         "unexpired_artifacts_scanned": artifacts_seen,
+        "artifacts_skipped_from_processed_checkpoint": skipped_checkpoint,
         "artifacts_skipped_from_private_checkpoint": skipped_checkpoint,
         "eligible_pre_match_rows": rows,
         "inserted_rows": inserted,
