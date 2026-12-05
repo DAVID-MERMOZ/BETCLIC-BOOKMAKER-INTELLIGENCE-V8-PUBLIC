@@ -52,7 +52,16 @@ class PredictionBacklogReviewTests(unittest.TestCase):
                  "2026-12-03T00:45:00Z", 0.35, 0.3, 0.35),
             ],
         )
-        rows = build_backlog(self.conn, [], as_of="2026-12-04T12:00:00Z")
+        registry = [{
+            "betclic_match_id": "m5", "candidate_id": "candidate-m5",
+            "provider": "sportscore", "provider_match_id": "provider-m5",
+            "provider_match": "St Louis City - LAFC",
+            "provider_date": "2026-12-03T01:30:00Z", "score": "1-0",
+            "home_similarity": "1.0", "away_similarity": "1.0",
+            "date_delta_hours": "0", "candidate_score": "1.0",
+            "validation_status": "PENDING",
+        }]
+        rows = build_backlog(self.conn, registry, as_of="2026-12-04T12:00:00Z")
         row = next(r for r in rows if r["match_id"] == "m5")
         self.assertEqual(row["review_priority"], "IDENTITE_PREDICTION_INCOHERENTE")
         self.assertIn("St. Louis City SC - Los Angeles FC", row["prediction_names_seen"])
