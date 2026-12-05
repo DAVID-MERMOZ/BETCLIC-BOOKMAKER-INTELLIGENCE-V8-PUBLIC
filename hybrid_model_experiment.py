@@ -127,7 +127,7 @@ def evaluate_final_holdout(predictions, market_predictions, team_predictions,
 
     selected_weight = min(eligible)[3]
     selected_key = str(selected_weight)
-    holdout_candidate = score_metrics(predictions[selected_key][split:])
+    holdout_candidate = score_metrics(predictions[selected_weight][split:])
     holdout_market = score_metrics(market_predictions[split:])
     holdout_team = score_metrics(team_predictions[split:])
     ece = holdout_candidate.get("ece_top_label")
