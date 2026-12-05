@@ -228,27 +228,44 @@ def write_csv(path, rows, fields):
 
 
 def load_manual_confirmed_ids(registry_path=OUT / "match_validation_registry.csv"):
-    """IDs déjà confirmés par revue humaine avec au moins deux sources URL."""
+    """IDs source-confirmed by review, with no unresolved score conflict."""
     registry_path = Path(registry_path)
     if not registry_path.is_file():
         return set()
-    confirmed = set()
+    rows_by_id = defaultdict(list)
     with registry_path.open("r", newline="", encoding="utf-8-sig") as handle:
         for row in csv.DictReader(handle):
+            match_id = (row.get("betclic_match_id") or "").strip()
+            if match_id:
+                rows_by_id[match_id].append(row)
+
+    confirmed = set()
+    for match_id, rows in rows_by_id.items():
+        source_confirmed = False
+        all_scores = {
+            (row.get("score") or "").strip()
+            for row in rows if (row.get("score") or "").strip()
+        }
+        if len(all_scores) != 1:
+            continue
+        for row in rows:
             if (row.get("validation_status") or "").strip().upper() != "CONFIRMED":
                 continue
             if (row.get("validated_by") or "").strip() != "manual_source_review":
                 continue
             if not (row.get("candidate_id") or "").strip() or not (row.get("provider_match_id") or "").strip():
                 continue
-            urls = re.findall(r"https?://[^\s;]+", row.get("validation_notes") or "")
-            if len(urls) < 2:
+            if not (row.get("score") or "").strip():
                 continue
-            match_id = (row.get("betclic_match_id") or "").strip()
-            if match_id:
-                confirmed.add(match_id)
+            notes = str(row.get("validation_notes") or "")
+            urls = re.findall(r"https?://[^\s;]+", notes)
+            if len(urls) < 2 or "UNRESOLVED_SOURCE_CONFLICT" in notes:
+                continue
+            source_confirmed = True
+            break
+        if source_confirmed:
+            confirmed.add(match_id)
     return confirmed
-
 
 def main():
     if not DB.is_file():
