@@ -1,4 +1,4 @@
-"""Import forecast-only snapshots from the public archive into the private DB.
+"""Import forecast-only snapshots from the private archive into the private DB.
 
 The public archive is sanitized; this script imports only prediction-time fields.
 It never imports result labels or private validation links. Existing private rows
