@@ -92,6 +92,8 @@ class MatchReportTests(unittest.TestCase):
 
     def test_new_aliases_do_not_remove_squad_identity_or_match_partials(self):
         self.assertFalse(squad_compatible("Hull City B", "Hull City"))
+        self.assertEqual(squad_profile("Willem II"), set())
+        self.assertEqual(squad_profile("Bayern II"), {"reserve"})
         self.assertFalse(squad_compatible("Brighton Academy", "Brighton & Hove Albion"))
         self.assertNotEqual(norm("Brighton United"), norm("Brighton & Hove Albion"))
         self.assertNotEqual(norm("Genoa United"), norm("Genoa CFC"))
