@@ -371,7 +371,7 @@ jobs:
         run: python lightweight_change_collector.py
 
 
-      - name: Importer les anciennes predictions publiques dans la base privee
+      - name: Importer les snapshots pre-match de l'archive privee dans la base privee
         run: python import_public_prediction_archive.py
 
       - name: Recuperer les anciennes predictions depuis les artefacts historiques
