@@ -98,6 +98,9 @@ def decide(source=SOURCE):
     except (KeyError, TypeError, ValueError, OverflowError):
         decision["reason"] = "FINAL_HOLDOUT_SELECTED_WEIGHT_INVALID"
         return decision
+    if not 0.0 < selected_weight < 1.0 or str(selected_weight) not in calibrated_blends:
+        decision["reason"] = "FINAL_HOLDOUT_SELECTED_WEIGHT_NOT_TESTED"
+        return decision
 
     selection_candidate = final_holdout.get("selected_weight_selection_metrics") or {}
     selection_market = final_holdout.get("selection_market_metrics") or {}
@@ -155,6 +158,7 @@ def decide(source=SOURCE):
         "FINAL_CHRONOLOGICAL_HOLDOUT_AND_CALIBRATION_GATES_PASSED_BUT_MANUAL_REVIEW_REQUIRED"
     )
     decision["eligible_blend_weights"] = sorted(set(valid_weights))
+    decision["selected_weight"] = selected_weight
     decision["production_enabled"] = False
     return decision
 
