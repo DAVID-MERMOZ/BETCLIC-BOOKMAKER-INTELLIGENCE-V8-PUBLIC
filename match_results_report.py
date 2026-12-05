@@ -1,6 +1,6 @@
 """Rapprochement candidat Betclic / Football-Data, sans liaison automatique."""
 import csv
-from collections import Counter
+from collections import Counter, defaultdict
 import re
 import sqlite3
 import unicodedata
