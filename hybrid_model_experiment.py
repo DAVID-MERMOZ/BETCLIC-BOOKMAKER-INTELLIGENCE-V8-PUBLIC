@@ -398,6 +398,13 @@ def run():
         "final_holdout_selection_ratio":SELECTION_RATIO,
         "minimum_selection_n":MIN_SELECTION_N,
         "minimum_final_holdout_n":MIN_FINAL_HOLDOUT_N,
+        "final_holdout_uncertainty": {
+            "method": "paired_bootstrap_candidate_minus_baseline",
+            "resamples": BOOTSTRAP_RESAMPLES,
+            "seed": BOOTSTRAP_SEED,
+            "confidence_level": 0.95,
+            "used_as_release_gate": False,
+        },
         "production_enabled":False}
     result["status"]="BLEND_EXPERIMENT_COMPLETED"
     result["best_weight_by_log_loss"]=min(result["blend_metrics"],
