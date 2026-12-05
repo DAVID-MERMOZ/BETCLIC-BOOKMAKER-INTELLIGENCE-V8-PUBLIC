@@ -366,7 +366,15 @@ def load_manual_confirmed_ids(registry_path=OUT / "match_validation_registry.csv
                 continue
             notes = str(row.get("validation_notes") or "")
             urls = re.findall(r"https?://[^\s;]+", notes)
-            if len(urls) < 2 or "UNRESOLVED_SOURCE_CONFLICT" in notes:
+            source_hosts = set()
+            for url in urls:
+                host_match = re.match(r"https?://([^/]+)", url, re.I)
+                if host_match:
+                    host = host_match.group(1).lower()
+                    if host.startswith("www."):
+                        host = host[4:]
+                    source_hosts.add(host)
+            if len(source_hosts) < 2 or "UNRESOLVED_SOURCE_CONFLICT" in notes:
                 continue
             source_confirmed = True
             break
