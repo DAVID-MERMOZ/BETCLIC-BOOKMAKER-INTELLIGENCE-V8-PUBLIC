@@ -6,7 +6,8 @@ import socket
 from urllib.error import URLError
 from html.parser import HTMLParser
 from unittest.mock import Mock, patch
-from telegram_notify import (build_message, build_messages, format_kickoff, send_telegram,\n                             TelegramDeliveryError, handle_delivery_error, write_delivery_status)
+from telegram_notify import (build_message, build_messages, format_kickoff, send_telegram,
+                             TelegramDeliveryError, handle_delivery_error, write_delivery_status)
 
 
 class TelegramDeliveryStatusTests(unittest.TestCase):
