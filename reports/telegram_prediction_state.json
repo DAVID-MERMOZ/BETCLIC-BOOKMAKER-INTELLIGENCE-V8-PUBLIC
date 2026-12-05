@@ -1,5 +1,20 @@
 {
-  "pending": {},
+  "pending": {
+    "todays_sample_predictions.csv": {
+      "attempting_parts": [],
+      "revision": true,
+      "row_signatures": {
+        "1ba7d5c34417c3c63992cb8de54f4e7fd75d85fd4b537155e972732c72f022f7": "3739b27d493367d4a70f8e2202c7c4f5eeff743263709dedbd1b3e82d56adb2c",
+        "733dd99a18b07acfdc59731ecf139d01d73d59cdac8b717b379fcb341fedda86": "dd9889b2b0aca5d6e5cb895c34371d24143f45ec61cc1772887d5d73ac56a0b4",
+        "a0b6443d1b05c0a17910d800cdfaa1df8244700fcae203d475ae1d461fbed3e9": "da65e1edcfb4b4372cd6fc1d3171c901797f9563cdbcfe51ef65dd9ebc8c05ee",
+        "d681d7c2ac9be0dcc91ff1e5b29f961f4aa51b5cdf3987dcc076a613aa831803": "a53a8de54644c2101babd083ad88afa58df0e18eebea90d037474e35e1c3a05f"
+      },
+      "sent_parts": [],
+      "signature": "bb98a4ff158d5b4e1f09a1c65be48d63a3cefc25cdba11b4d912b6624eda8521",
+      "total_parts": 1,
+      "uncertain_parts": []
+    }
+  },
   "quarantined": [
     {
       "quarantined_at_utc": "2026-12-04T15:39:16.980888+00:00",
