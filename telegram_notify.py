@@ -79,6 +79,15 @@ def write_delivery_status(status, result=None, error=None, source_key=None,
     return payload
 
 
+def handle_delivery_error(exc, state_path=STATE_PATH,
+                          status_path=DELIVERY_STATUS_PATH):
+    """Classify a Telegram error without replaying an ambiguous delivery."""
+    status = "DELIVERY_UNCERTAIN" if exc.delivery_uncertain else "FAILED_DEFINITE"
+    write_delivery_status(status, error=exc, state_path=state_path,
+                          status_path=status_path)
+    return 0 if exc.delivery_uncertain else 1
+
+
 def _pct(value):
     try:
         return f"{float(value) * 100:.1f}%"
@@ -374,16 +383,15 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except TelegramDeliveryError as exc:
         print(str(exc), file=sys.stderr)
-        status = "DELIVERY_UNCERTAIN" if exc.delivery_uncertain else "FAILED_DEFINITE"
-        write_delivery_status(status, error=exc)
+        exit_code = handle_delivery_error(exc)
         if exc.delivery_uncertain:
             print(
                 "TELEGRAM_DELIVERY_STATUS=DELIVERY_UNCERTAIN; "
                 "anti-duplicate state persisted; automatic replay suppressed."
             )
-            raise SystemExit(0)
-        print("TELEGRAM_DELIVERY_STATUS=FAILED_DEFINITE")
-        raise SystemExit(1)
+        else:
+            print("TELEGRAM_DELIVERY_STATUS=FAILED_DEFINITE")
+        raise SystemExit(exit_code)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1)
