@@ -130,7 +130,7 @@ def _record_attempt(conn, match_id, attempt_count, status, now,
 
 
 def run_backfill(db_path=DB_PATH, limit=DEFAULT_LIMIT, apply=True,
-                 fetcher=fetch_competition, now=None):
+                 fetcher=fetch_competition, now=None, report_path=REPORT_PATH):
     db_path = Path(db_path)
     now = now or datetime.now(timezone.utc).isoformat()
     with sqlite3.connect(db_path) as conn:
