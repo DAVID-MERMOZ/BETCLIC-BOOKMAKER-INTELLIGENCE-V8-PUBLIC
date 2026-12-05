@@ -191,7 +191,7 @@ def persist_and_evaluate(db_path=DB_PATH, csv_path=CSV_PATH, run_id=None,
               "database": str(db_path),
               "result_source": "PRIVATE_DB_NOT_READ",
               "archived_prediction_fields": len(EXTRA_COLUMNS)}
-    print("ARCHIVE PUBLIC DES PREDICTIONS :", result, flush=True)
+    print("ARCHIVE PRIVEE DES PREDICTIONS :", result, flush=True)
     return result
 
 
