@@ -94,6 +94,7 @@ class MatchReportTests(unittest.TestCase):
         self.assertFalse(squad_compatible("Hull City B", "Hull City"))
         self.assertEqual(squad_profile("Willem II"), set())
         self.assertEqual(squad_profile("Bayern II"), {"reserve"})
+        self.assertNotEqual(norm("Willem"), norm("Willem II"))
         self.assertFalse(squad_compatible("Brighton Academy", "Brighton & Hove Albion"))
         self.assertNotEqual(norm("Brighton United"), norm("Brighton & Hove Albion"))
         self.assertNotEqual(norm("Genoa United"), norm("Genoa CFC"))
