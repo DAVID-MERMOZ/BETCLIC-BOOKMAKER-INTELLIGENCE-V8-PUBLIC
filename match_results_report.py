@@ -227,6 +227,29 @@ def write_csv(path, rows, fields):
         writer.writerows(rows)
 
 
+def load_manual_confirmed_ids(registry_path=OUT / "match_validation_registry.csv"):
+    """IDs déjà confirmés par revue humaine avec au moins deux sources URL."""
+    registry_path = Path(registry_path)
+    if not registry_path.is_file():
+        return set()
+    confirmed = set()
+    with registry_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        for row in csv.DictReader(handle):
+            if (row.get("validation_status") or "").strip().upper() != "CONFIRMED":
+                continue
+            if (row.get("validated_by") or "").strip() != "manual_source_review":
+                continue
+            if not (row.get("candidate_id") or "").strip() or not (row.get("provider_match_id") or "").strip():
+                continue
+            urls = re.findall(r"https?://[^\\s;]+", row.get("validation_notes") or "")
+            if len(urls) < 2:
+                continue
+            match_id = (row.get("betclic_match_id") or "").strip()
+            if match_id:
+                confirmed.add(match_id)
+    return confirmed
+
+
 def main():
     if not DB.is_file():
         raise SystemExit("Base SQLite absente.")
@@ -251,6 +274,8 @@ def main():
         "team_similarity_qualified", "diagnostic_reason", "best_rejected_provider", "best_rejected_match", "best_rejected_date", "best_home_similarity", "best_away_similarity"
     ]
     candidates, unmatched, review, non_evaluable = [], [], [], []
+    manual_confirmed_ids = load_manual_confirmed_ids()
+    manual_confirmed_skipped = 0
     parsed_results = [(r, parse_date(r["utc_date"])) for r in results]
     parsed_results = [(r, d) for r, d in parsed_results if d is not None]
 
@@ -269,6 +294,11 @@ def main():
         # La base stocke actuellement le football ; le filtre protège contre
         # l'introduction future d'autres sports dans le rapport.
         if (b["sport"] or "").lower() != "football":
+            continue
+        # Une validation humaine documentée est déjà résolue; ne pas la republier
+        # comme "sans candidat" simplement parce que les noms fournisseurs diffèrent.
+        if str(b["match_id"]) in manual_confirmed_ids:
+            manual_confirmed_skipped += 1
             continue
         bh, ba = split_teams(b["match_name"])
         bd = parse_date(b["match_date"])
@@ -389,6 +419,7 @@ def main():
     print("Resultats fournisseurs total :", len(results))
     print("Lignes candidates :", len(candidates))
     print("A examiner :", len(review))
+    print("Validations manuelles sourcées exclues des non-rapprochés :", manual_confirmed_skipped)
     print("Sans candidat :", len(unmatched))
     print("REPARTITION DES CAUSES (sans noms de matchs) :", dict(sorted(Counter(row["diagnostic_reason"] for row in unmatched).items())))
     print("Non evaluables / ID absent :", len(non_evaluable))
