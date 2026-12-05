@@ -1,5 +1,8 @@
+import csv
+import tempfile
 import unittest
-from match_results_report import norm, split_teams, similarity, parse_date, squad_profile, squad_compatible, date_similarity, diagnostic_reason, MAX_DATE_DELTA_HOURS
+from pathlib import Path
+from match_results_report import norm, split_teams, similarity, parse_date, squad_profile, squad_compatible, date_similarity, diagnostic_reason, load_manual_confirmed_ids, MAX_DATE_DELTA_HOURS
 
 
 class MatchReportTests(unittest.TestCase):
@@ -118,6 +121,33 @@ class MatchReportTests(unittest.TestCase):
         for args, expected in cases:
             with self.subTest(args=args):
                 self.assertEqual(diagnostic_reason(*args), expected)
+
+    def test_only_source_confirmed_manual_rows_are_removed_from_unmatched(self):
+        rows = [
+            {"betclic_match_id": "manual-1", "candidate_id": "candidate-1",
+             "provider_match_id": "provider-1", "validation_status": "CONFIRMED",
+             "validated_by": "manual_source_review",
+             "validation_notes": "Source A https://example.com/a ; Source B https://example.com/b"},
+            {"betclic_match_id": "no-sources", "candidate_id": "candidate-2",
+             "provider_match_id": "provider-2", "validation_status": "CONFIRMED",
+             "validated_by": "manual_source_review",
+             "validation_notes": "Only one source https://example.com/a"},
+            {"betclic_match_id": "pending", "candidate_id": "candidate-3",
+             "provider_match_id": "provider-3", "validation_status": "PENDING",
+             "validated_by": "manual_source_review",
+             "validation_notes": "Source A https://example.com/a ; Source B https://example.com/b"},
+            {"betclic_match_id": "automatic", "candidate_id": "candidate-4",
+             "provider_match_id": "provider-4", "validation_status": "CONFIRMED",
+             "validated_by": "provider_auto_match",
+             "validation_notes": "Source A https://example.com/a ; Source B https://example.com/b"},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.csv"
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+            self.assertEqual(load_manual_confirmed_ids(path), {"manual-1"})
 
     def test_parse_date_accepts_utc_and_rejects_invalid(self):
         self.assertIsNotNone(parse_date("2026-11-20T12:00:00Z"))
