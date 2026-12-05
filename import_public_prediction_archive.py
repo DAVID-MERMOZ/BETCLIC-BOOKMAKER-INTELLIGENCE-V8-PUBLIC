@@ -9,7 +9,7 @@ from pathlib import Path
 
 from prediction_history import ensure_schema
 
-PUBLIC_DB = Path("data/betclic_prediction_learning.db")
+ARCHIVE_DB = Path("data/betclic_prediction_learning.db")
 PRIVATE_DB = Path("data/betclic_history.db")
 
 EXCLUDED = {
@@ -24,13 +24,13 @@ REQUIRED = {
 }
 
 
-def import_snapshots(public_db=PUBLIC_DB, private_db=PRIVATE_DB):
-    public_db, private_db = Path(public_db), Path(private_db)
-    if not public_db.is_file() or not private_db.is_file():
+def import_snapshots(archive_db=ARCHIVE_DB, private_db=PRIVATE_DB):
+    archive_db, private_db = Path(archive_db), Path(private_db)
+    if not archive_db.is_file() or not private_db.is_file():
         raise FileNotFoundError("Base publique ou base privée introuvable; import annulé.")
     with sqlite3.connect(private_db) as dst:
         ensure_schema(dst)
-        dst.execute("ATTACH DATABASE ? AS public_archive", (str(public_db.resolve()),))
+        dst.execute("ATTACH DATABASE ? AS public_archive", (str(archive_db.resolve()),))
         tables = {r[0] for r in dst.execute(
             "SELECT name FROM public_archive.sqlite_master WHERE type='table'")}
         if "prediction_history" not in tables:
