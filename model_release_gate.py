@@ -1,8 +1,8 @@
 """Strict promotion gate for experimental hybrid forecasts.
 
-A blend must beat both the market-only and team-form-only baselines on
-Brier and Log Loss over the same chronological walk-forward sample.
-Passing remains a manual-review candidate; production is never auto-enabled.
+A calibrated blend must beat both market-only and team-form-only baselines on
+Brier and Log Loss and remain within the ECE tolerance of the market over the
+same chronological walk-forward sample. Passing remains manual-review only.
 """
 from __future__ import annotations
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 SOURCE = Path("reports/hybrid_market_form_experiment.json")
 OUTPUT = Path("reports/model_release_decision.json")
 MIN_CHRONOLOGICAL_TEST = 30
+ECE_TOLERANCE_VS_MARKET = 0.02
 
 
 def _valid_metrics(metrics):
@@ -42,6 +43,7 @@ def decide(source=SOURCE):
     market = report.get("market_metrics") or {}
     team_form = report.get("team_form_metrics") or {}
     blends = report.get("blend_metrics") or {}
+    calibrated_blends = report.get("calibrated_blend_metrics") or {}
     eligible = report.get("weights_better_on_both_metrics") or []
 
     decision.update({
@@ -51,6 +53,8 @@ def decide(source=SOURCE):
         "team_form_metrics": team_form,
         "eligible_blend_weights_vs_market": eligible,
         "eligible_blend_weights": [],
+        "calibrated_blend_metrics": calibrated_blends,
+        "ece_tolerance_vs_market": ECE_TOLERANCE_VS_MARKET,
         "production_enabled": False,
     })
 
@@ -64,9 +68,27 @@ def decide(source=SOURCE):
         decision["reason"] = "MISSING_OR_INVALID_TEAM_FORM_BASELINE_METRICS"
         return decision
 
+    if not calibrated_blends:
+        decision["reason"] = "CALIBRATED_BLEND_METRICS_MISSING"
+        return decision
+    try:
+        market_ece = float(market["ece_top_label"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        decision["reason"] = "MISSING_MARKET_ECE_FOR_CALIBRATION_GATE"
+        return decision
+    if not 0.0 <= market_ece <= 1.0:
+        decision["reason"] = "INVALID_MARKET_ECE_FOR_CALIBRATION_GATE"
+        return decision
+
     valid_weights = []
-    for weight, metrics in blends.items():
+    for weight, metrics in calibrated_blends.items():
         if not _valid_metrics(metrics):
+            continue
+        try:
+            candidate_ece = float(metrics["ece_top_label"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not 0.0 <= candidate_ece <= 1.0:
             continue
         beats_market = (
             float(metrics["brier_score"]) < float(market["brier_score"])
@@ -76,7 +98,8 @@ def decide(source=SOURCE):
             float(metrics["brier_score"]) < float(team_form["brier_score"])
             and float(metrics["log_loss"]) < float(team_form["log_loss"])
         )
-        if beats_market and beats_team_form:
+        calibration_ok = candidate_ece <= market_ece + ECE_TOLERANCE_VS_MARKET
+        if beats_market and beats_team_form and calibration_ok:
             try:
                 valid_weights.append(float(weight))
             except (TypeError, ValueError, OverflowError):
@@ -84,13 +107,13 @@ def decide(source=SOURCE):
 
     if not valid_weights:
         decision["reason"] = (
-            "NO_BLEND_BEATS_BOTH_MARKET_AND_TEAM_FORM_ON_BRIER_AND_LOGLOSS"
+            "NO_CALIBRATED_BLEND_MEETS_BRIER_LOGLOSS_AND_ECE_GATES"
         )
         return decision
 
     decision["decision"] = "CANDIDATE_FOR_MANUAL_REVIEW"
     decision["reason"] = (
-        "CHRONOLOGICAL_GATE_PASSED_BOTH_BASELINES_BUT_MANUAL_REVIEW_REQUIRED"
+        "CHRONOLOGICAL_AND_CALIBRATION_GATES_PASSED_BUT_MANUAL_REVIEW_REQUIRED"
     )
     decision["eligible_blend_weights"] = sorted(set(valid_weights))
     decision["production_enabled"] = False
