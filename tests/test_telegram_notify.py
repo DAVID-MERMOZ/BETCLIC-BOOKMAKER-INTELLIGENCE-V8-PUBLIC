@@ -1,11 +1,80 @@
 import unittest
+import tempfile
 from pathlib import Path
 import json
 import socket
 from urllib.error import URLError
 from html.parser import HTMLParser
 from unittest.mock import Mock, patch
-from telegram_notify import build_message, build_messages, format_kickoff, send_telegram
+from telegram_notify import (build_message, build_messages, format_kickoff, send_telegram,\n                             TelegramDeliveryError, handle_delivery_error, write_delivery_status)
+
+
+class TelegramDeliveryStatusTests(unittest.TestCase):
+    def test_ambiguous_delivery_is_nonfatal_and_never_auto_replayed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "telegram_state.json"
+            status_path = Path(tmp) / "telegram_status.json"
+            state_path.write_text(json.dumps({
+                "version": 3,
+                "sources": {},
+                "pending": {
+                    "predictions.csv": {
+                        "total_parts": 3,
+                        "sent_parts": [0],
+                        "uncertain_parts": [1],
+                        "attempting_parts": [],
+                    }
+                },
+                "quarantined": [],
+            }), encoding="utf-8")
+            error = TelegramDeliveryError("Connection reset", delivery_uncertain=True)
+            exit_code = handle_delivery_error(
+                error,
+                state_path=state_path,
+                status_path=status_path,
+                source_key="predictions.csv",
+            )
+            payload = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(payload["status"], "DELIVERY_UNCERTAIN")
+            self.assertFalse(payload["automatic_retry"])
+            self.assertTrue(payload["state_persisted"])
+            self.assertEqual(payload["pending_batch"], {
+                "total_parts": 3,
+                "sent_parts": 1,
+                "uncertain_parts": 1,
+                "attempting_parts": 0,
+            })
+            self.assertNotIn("match_id", status_path.read_text(encoding="utf-8"))
+
+    def test_definite_telegram_rejection_remains_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status_path = Path(tmp) / "telegram_status.json"
+            error = TelegramDeliveryError("HTTP 400 rejected", delivery_uncertain=False)
+            exit_code = handle_delivery_error(
+                error,
+                state_path=Path(tmp) / "missing_state.json",
+                status_path=status_path,
+                source_key="predictions.csv",
+            )
+            payload = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(exit_code, 1)
+            self.assertEqual(payload["status"], "FAILED_DEFINITE")
+            self.assertIsNone(payload["automatic_retry"])
+
+    def test_successful_delivery_status_contains_only_aggregate_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status_path = Path(tmp) / "telegram_status.json"
+            payload = write_delivery_status(
+                "DELIVERED",
+                result={"sent": 9, "unchanged": 44, "changed": 7},
+                state_path=Path(tmp) / "missing_state.json",
+                status_path=status_path,
+                source_key="predictions.csv",
+                now="2026-12-05T09:00:00+00:00",
+            )
+            self.assertEqual(payload["counts"], {"sent": 9, "unchanged": 44, "changed": 7})
+            self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "DELIVERED")
 
 
 class TelegramNotificationTests(unittest.TestCase):
