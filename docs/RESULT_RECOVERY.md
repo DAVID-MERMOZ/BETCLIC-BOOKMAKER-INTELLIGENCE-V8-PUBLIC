@@ -42,6 +42,14 @@ confirmation of uncertain fixtures.
 - Public workflow artifacts may contain aggregate counters and diagnostics,
   but must not expose the private database or the row-level validation registry.
 
+## Use in historical training
+
+- A manually source-confirmed result may contribute to later team-form history and
+  chronological model training only when its validation link is `CONFIRMED`, `validated_by=manual_source_review`, contains at least two source URLs, and matches the canonical Betclic fixture ID, exact fixture name, and kickoff.
+- Provider and manual scores are merged only when they agree. Any score conflict excludes the fixture from the training dataset.
+- These final scores may be used as historical labels/features for later fixtures; they do not create a missing pre-match prediction and do not count as a prediction-performance sample by themselves.
+- The automated provider similarity threshold remains unchanged. Manual inclusion is an exact-ID, human-reviewed exception with source provenance.
+
 ## Progress metrics
 
 Keep these measures separate:

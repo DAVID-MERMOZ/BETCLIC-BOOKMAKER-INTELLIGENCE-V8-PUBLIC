@@ -241,7 +241,7 @@ def load_manual_confirmed_ids(registry_path=OUT / "match_validation_registry.csv
                 continue
             if not (row.get("candidate_id") or "").strip() or not (row.get("provider_match_id") or "").strip():
                 continue
-            urls = re.findall(r"https?://[^\\s;]+", row.get("validation_notes") or "")
+            urls = re.findall(r"https?://[^\s;]+", row.get("validation_notes") or "")
             if len(urls) < 2:
                 continue
             match_id = (row.get("betclic_match_id") or "").strip()

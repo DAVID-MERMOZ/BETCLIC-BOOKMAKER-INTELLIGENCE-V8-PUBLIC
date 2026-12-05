@@ -1,10 +1,11 @@
+import sqlite3
 import unittest
 from datetime import datetime, timezone, timedelta
 
 from team_form_model_experiment import (team_form, evaluate, fit_final_model, team_key, history_gap_record,
                                         latest_complete_1x2_snapshot, prediction_action_status,
                                         team_form_features, _history_from_provider_rows,
-                                        public_evaluation_summary, build_calibration_oof_predictions)
+                                        public_evaluation_summary, build_calibration_oof_predictions, load_history)
 from baseline_market_evaluation import CLASSES
 from daily_fixture_sample import market_anchored_probabilities
 
@@ -49,6 +50,43 @@ class TeamFormTests(unittest.TestCase):
         self.assertNotIn("ballymena women|women", row["home_similar_history_keys"])
         self.assertEqual(row["home_prior_matches"], 0)
         self.assertEqual(row["home_team_key"], "ballymena|")
+
+    def test_history_uses_exact_source_verified_manual_results(self):
+        conn = sqlite3.connect(":memory:")
+        conn.executescript("""
+            CREATE TABLE matches (
+                match_id TEXT, match_name TEXT, match_date TEXT, sport TEXT
+            );
+            CREATE TABLE provider_results (
+                provider TEXT, provider_match_id TEXT, utc_date TEXT,
+                home_team TEXT, away_team TEXT, home_score INTEGER,
+                away_score INTEGER, status TEXT
+            );
+            CREATE TABLE validated_match_links (
+                candidate_id TEXT PRIMARY KEY, betclic_match_id TEXT NOT NULL,
+                betclic_match TEXT, betclic_date TEXT, provider TEXT NOT NULL,
+                provider_match_id TEXT NOT NULL, home_score INTEGER NOT NULL,
+                away_score INTEGER NOT NULL, validation_status TEXT NOT NULL,
+                validated_by TEXT, validation_notes TEXT
+            );
+        """)
+        conn.execute(
+            "INSERT INTO matches VALUES (?, ?, ?, 'football')",
+            ("m-manual", "Ballymena - Linfield", "2026-11-24T20:00:00Z"),
+        )
+        conn.execute("""INSERT INTO validated_match_links VALUES
+            (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?)""",
+            ("candidate-manual", "m-manual", "Ballymena - Linfield",
+             "2026-11-24T20:00:00Z", "sportscore", "provider-manual", 2, 0,
+             "manual_source_review",
+             "Source A https://sofascore.com/match ; Source B https://club.example/match"),
+        )
+        history = load_history(conn)
+        conn.close()
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["home"], team_key("Ballymena"))
+        self.assertEqual(history[0]["away"], team_key("Linfield"))
+        self.assertEqual((history[0]["hg"], history[0]["ag"]), (2, 0))
 
     def test_history_deduplicates_same_match_across_providers(self):
         rows = [

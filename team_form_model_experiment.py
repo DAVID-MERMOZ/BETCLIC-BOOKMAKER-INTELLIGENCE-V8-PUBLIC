@@ -23,7 +23,7 @@ from odds_news_research import research_match_news
 from prediction_feedback_learning import apply_calibrator, load_and_fit, load_validated_calibrator
 from market_divergence_learning import (apply_market_calibrator, load_and_fit_market_divergence, load_validated_market_calibrator)
 from prediction_history import ensure_schema as ensure_prediction_history_schema
-from provider_result_training_dataset import load_provider_result_matches
+from provider_result_training_dataset import load_provider_result_matches, load_manual_validated_result_rows
 
 
 def team_key(name):
@@ -190,14 +190,21 @@ def load_history(conn):
     Les doublons inter-fournisseurs sont regroupés par date et paire d'équipes;
     tout désaccord de score exclut la rencontre de l'historique.
     """
-    rows = conn.execute("""
+    rows = list(conn.execute("""
         SELECT utc_date, home_team, away_team, home_score, away_score
         FROM provider_results
         WHERE upper(status)='FINISHED'
           AND utc_date IS NOT NULL
           AND home_team IS NOT NULL AND away_team IS NOT NULL
           AND home_score IS NOT NULL AND away_score IS NOT NULL
-    """).fetchall()
+    """).fetchall())
+    # Les résultats validés manuellement utilisent le nom Betclic canonique
+    # et ne sont ajoutés qu'après vérification humaine de deux sources minimum.
+    for manual in load_manual_validated_result_rows(conn):
+        home, away = split_teams(manual["match_name"])
+        if home and away:
+            rows.append((manual["match_date"], home, away,
+                         manual["home_score"], manual["away_score"]))
     return _history_from_provider_rows(rows)
 
 
