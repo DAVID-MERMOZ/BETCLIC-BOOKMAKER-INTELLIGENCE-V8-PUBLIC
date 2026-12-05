@@ -156,7 +156,6 @@ TEAM_ALIASES = {
     "kups": "kups",
     "levy bereg kiev": "livyi bereh",
     "livyi bereh": "livyi bereh",
-    "willem": "willem tilburg",
     "obolon kiev": "obolon kyiv",
     "obolon kyiv": "obolon kyiv",
     "zorya louhansk": "zorya luhansk",
@@ -191,6 +190,10 @@ def _normalized_tokens(value):
 
 
 def norm(value):
+    # Willem II est un nom de club: le II n'est pas ici un marqueur de réserve.
+    raw_normalized = " ".join(_normalized_tokens(value))
+    if raw_normalized in {"willem ii", "willem ii tilburg"}:
+        return "willem tilburg"
     # Les marqueurs d'effectif sont vérifiés séparément par squad_profile.
     # Les retirer ici permet de comparer le nom du club sans confondre F. et Women.
     tokens = [
