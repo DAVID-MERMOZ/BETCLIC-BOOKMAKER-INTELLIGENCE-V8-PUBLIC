@@ -136,6 +136,7 @@ TEAM_ALIASES = {
     # Ils ne changent ni les seuils 0.80/0.75, ni la fenêtre temporelle, ni le sens domicile/extérieur.
     "hull": "hull city",
     "brighton": "brighton hove albion",
+    "brighton and hove albion": "brighton hove albion",
     "bologna": "bologna 1909",
     "udinese": "udinese calcio",
     "sassuolo": "us sassuolo calcio",
@@ -150,6 +151,7 @@ TEAM_ALIASES = {
     "agf aarhus": "agf aarhus",
     "aarhus agf": "agf aarhus",
     "egnatia": "egnatia rrogozhine",
+    "kf egnatia rrogozhine": "egnatia rrogozhine",
     "kuopio ps": "kups",
     "kups": "kups",
     "levy bereg kiev": "livyi bereh",
