@@ -1,6 +1,6 @@
 """Validation chronologique d'un ajout progressif de la forme au marché."""
 from __future__ import annotations
-import json, math
+import csv, json, math, random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from sklearn.linear_model import LogisticRegression
@@ -16,6 +16,8 @@ ECE_TOLERANCE_VS_MARKET=0.02
 SELECTION_RATIO=0.70
 MIN_SELECTION_N=60
 MIN_FINAL_HOLDOUT_N=30
+BOOTSTRAP_RESAMPLES=2000
+BOOTSTRAP_SEED=42
 TEMPERATURE_GRID=tuple(i / 100 for i in range(70, 201, 5)) + (2.25, 2.5)
 WEIGHTS=(0.05,0.10,0.15,0.20,0.30,0.40,0.50)
 
@@ -69,6 +71,118 @@ def fit_temperature(history):
         candidates.append((metrics["log_loss"], abs(temperature - 1.0),
                            temperature))
     return min(candidates)[2]
+
+
+def _row_losses(rows):
+    brier, log_loss = [], []
+    for row in rows:
+        outcome = row["outcome"]
+        probs = row["probs"]
+        brier.append(sum(
+            (float(probs[label]) - (1.0 if label == outcome else 0.0)) ** 2
+            for label in CLASSES
+        ))
+        log_loss.append(-math.log(max(1e-15, float(probs[outcome]))))
+    return brier, log_loss
+
+
+def _quantile(values, probability):
+    ordered = sorted(values)
+    if not ordered:
+        raise ValueError("quantile requires at least one value")
+    position = (len(ordered) - 1) * probability
+    lower = int(math.floor(position))
+    upper = int(math.ceil(position))
+    if lower == upper:
+        return ordered[lower]
+    fraction = position - lower
+    return ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction
+
+
+def paired_bootstrap_loss_differences(candidate_rows, baseline_rows,
+                                      n_resamples=BOOTSTRAP_RESAMPLES,
+                                      seed=BOOTSTRAP_SEED):
+    """Paired bootstrap of per-match Brier/log-loss differences.
+
+    Negative candidate-minus-baseline differences favor the candidate. This is
+    a diagnostic interval only; it does not tune weights or open the production
+    gate.
+    """
+    if len(candidate_rows) != len(baseline_rows):
+        raise ValueError("paired bootstrap requires equal-length predictions")
+    n = len(candidate_rows)
+    if n == 0:
+        return {"available": False, "n": 0, "reason": "EMPTY_HOLDOUT"}
+    if int(n_resamples) < 1:
+        raise ValueError("n_resamples must be positive")
+    candidate_brier, candidate_log = _row_losses(candidate_rows)
+    baseline_brier, baseline_log = _row_losses(baseline_rows)
+    brier_diff = [a - b for a, b in zip(candidate_brier, baseline_brier)]
+    log_diff = [a - b for a, b in zip(candidate_log, baseline_log)]
+    rng = random.Random(int(seed))
+    boot_brier, boot_log = [], []
+    for _ in range(int(n_resamples)):
+        indices = [rng.randrange(n) for _ in range(n)]
+        boot_brier.append(sum(brier_diff[i] for i in indices) / n)
+        boot_log.append(sum(log_diff[i] for i in indices) / n)
+    return {
+        "available": True,
+        "n": n,
+        "resamples": int(n_resamples),
+        "seed": int(seed),
+        "brier_difference_candidate_minus_baseline": round(sum(brier_diff) / n, 6),
+        "brier_difference_ci_95": [
+            round(_quantile(boot_brier, 0.025), 6),
+            round(_quantile(boot_brier, 0.975), 6),
+        ],
+        "brier_probability_improved": round(
+            sum(value < 0 for value in boot_brier) / len(boot_brier), 4
+        ),
+        "log_loss_difference_candidate_minus_baseline": round(sum(log_diff) / n, 6),
+        "log_loss_difference_ci_95": [
+            round(_quantile(boot_log, 0.025), 6),
+            round(_quantile(boot_log, 0.975), 6),
+        ],
+        "log_loss_probability_improved": round(
+            sum(value < 0 for value in boot_log) / len(boot_log), 4
+        ),
+    }
+
+
+def build_final_holdout_prediction_rows(candidate_rows, market_rows,
+                                        team_rows, selected_weight):
+    """Build a private, row-level audit table; no team names are included."""
+    output = []
+    for candidate, market, team in zip(candidate_rows, market_rows, team_rows):
+        row = {
+            "match_id": candidate.get("match_id", ""),
+            "kickoff_utc": candidate.get("kickoff").isoformat()
+                if candidate.get("kickoff") is not None else "",
+            "actual_outcome": candidate["outcome"],
+            "selected_weight": selected_weight,
+        }
+        for prefix, source in (
+            ("market", market["probs"]),
+            ("team_form", team["probs"]),
+            ("hybrid", candidate["probs"]),
+        ):
+            for label in CLASSES:
+                row[f"{prefix}_{label.lower()}"] = round(float(source[label]), 8)
+        output.append(row)
+    return output
+
+
+def write_final_holdout_predictions(rows, path="reports/hybrid_model_final_holdout_predictions.csv"):
+    if not rows:
+        return 0
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = list(rows[0].keys())
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    return len(rows)
 
 
 def evaluate_final_holdout(predictions, market_predictions, team_predictions,
@@ -127,9 +241,18 @@ def evaluate_final_holdout(predictions, market_predictions, team_predictions,
 
     selected_weight = min(eligible)[3]
     selected_key = str(selected_weight)
-    holdout_candidate = score_metrics(predictions[selected_weight][split:])
-    holdout_market = score_metrics(market_predictions[split:])
-    holdout_team = score_metrics(team_predictions[split:])
+    holdout_candidate_rows = predictions[selected_weight][split:]
+    holdout_market_rows = market_predictions[split:]
+    holdout_team_rows = team_predictions[split:]
+    holdout_candidate = score_metrics(holdout_candidate_rows)
+    holdout_market = score_metrics(holdout_market_rows)
+    holdout_team = score_metrics(holdout_team_rows)
+    bootstrap_vs_market = paired_bootstrap_loss_differences(
+        holdout_candidate_rows, holdout_market_rows
+    )
+    bootstrap_vs_team = paired_bootstrap_loss_differences(
+        holdout_candidate_rows, holdout_team_rows
+    )
     ece = holdout_candidate.get("ece_top_label")
     holdout_pass = (
         holdout_candidate["brier_score"] < holdout_market["brier_score"]
@@ -149,6 +272,8 @@ def evaluate_final_holdout(predictions, market_predictions, team_predictions,
         "holdout_candidate_metrics": holdout_candidate,
         "holdout_market_metrics": holdout_market,
         "holdout_team_form_metrics": holdout_team,
+        "paired_bootstrap_vs_market": bootstrap_vs_market,
+        "paired_bootstrap_vs_team_form": bootstrap_vs_team,
         "passes_all_gates": bool(holdout_pass),
         "reason": "FINAL_HOLDOUT_PASSED" if holdout_pass else "FINAL_HOLDOUT_FAILED",
     }
@@ -194,8 +319,10 @@ def run():
         team={c:0.0 for c in CLASSES}
         for label,p in zip(model.classes_,raw): team[label]=float(p)
         market=test["market"]
-        team_preds.append({"outcome":test["outcome"],"probs":team})
-        market_preds.append({"outcome":test["outcome"],"probs":market})
+        team_preds.append({"outcome":test["outcome"],"probs":team,
+                           "match_id":test["id"],"kickoff":test["kickoff"]})
+        market_preds.append({"outcome":test["outcome"],"probs":market,
+                             "match_id":test["id"],"kickoff":test["kickoff"]})
         evaluation_kickoffs.append(test["kickoff"])
         for w in WEIGHTS:
             blended={c:(1-w)*float(market[c])+w*team[c] for c in CLASSES}
@@ -205,8 +332,9 @@ def run():
             temperature=fit_temperature(calibration_history)
             calibrated=apply_temperature(blended,temperature)
             raw_predictions[w].append({"outcome":test["outcome"],
-                "probs":blended,"kickoff":test["kickoff"]})
-            predictions[w].append({"outcome":test["outcome"],"probs":calibrated})
+                "probs":blended,"kickoff":test["kickoff"],"match_id":test["id"]})
+            predictions[w].append({"outcome":test["outcome"],"probs":calibrated,
+                "kickoff":test["kickoff"],"match_id":test["id"]})
             temperatures[w].append({"temperature":temperature,
                 "calibration_history_n":len(calibration_history)})
     result["chronological_test_n"]=len(market_preds)
@@ -250,6 +378,18 @@ def run():
     result["calibrated_weights_better_on_all_gates"]=calibrated_eligible
     result["final_holdout"]=evaluate_final_holdout(
         predictions,market_preds,team_preds,evaluation_kickoffs)
+    final_holdout = result["final_holdout"]
+    holdout_csv = Path("reports/hybrid_model_final_holdout_predictions.csv")
+    if final_holdout.get("passes_all_gates") and final_holdout.get("selected_weight") is not None:
+        split = int(final_holdout["selection_n"])
+        selected = float(final_holdout["selected_weight"])
+        rows = build_final_holdout_prediction_rows(
+            predictions[selected][split:], market_preds[split:], team_preds[split:], selected
+        )
+        result["final_holdout"]["row_level_audit_rows"] = len(rows)
+        write_final_holdout_predictions(rows, holdout_csv)
+    elif holdout_csv.exists():
+        holdout_csv.unlink()
     result["calibration_policy"]={
         "method":"online_multiclass_temperature_scaling",
         "minimum_prior_oof_predictions":MIN_CALIBRATION_HISTORY,
@@ -258,6 +398,13 @@ def run():
         "final_holdout_selection_ratio":SELECTION_RATIO,
         "minimum_selection_n":MIN_SELECTION_N,
         "minimum_final_holdout_n":MIN_FINAL_HOLDOUT_N,
+        "final_holdout_uncertainty": {
+            "method": "paired_bootstrap_candidate_minus_baseline",
+            "resamples": BOOTSTRAP_RESAMPLES,
+            "seed": BOOTSTRAP_SEED,
+            "confidence_level": 0.95,
+            "used_as_release_gate": False,
+        },
         "production_enabled":False}
     result["status"]="BLEND_EXPERIMENT_COMPLETED"
     result["best_weight_by_log_loss"]=min(result["blend_metrics"],

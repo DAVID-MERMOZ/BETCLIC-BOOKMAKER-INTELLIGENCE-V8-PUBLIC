@@ -29,6 +29,32 @@ def _valid_metrics(metrics):
     return (0.0 <= brier <= 2.0 and log_loss >= 0.0)
 
 
+def _bootstrap_robustness(final_holdout):
+    """Describe whether paired 95% bootstrap intervals favor the candidate.
+
+    This is a review diagnostic only; it never opens the production gate.
+    """
+    comparisons = (
+        final_holdout.get("paired_bootstrap_vs_market"),
+        final_holdout.get("paired_bootstrap_vs_team_form"),
+    )
+    if not all(isinstance(item, dict) and item.get("available") is True
+               for item in comparisons):
+        return "NOT_AVAILABLE"
+    for item in comparisons:
+        for key in ("brier_difference_ci_95", "log_loss_difference_ci_95"):
+            interval = item.get(key)
+            if not isinstance(interval, (list, tuple)) or len(interval) != 2:
+                return "INVALID"
+            try:
+                upper = float(interval[1])
+            except (TypeError, ValueError, OverflowError):
+                return "INVALID"
+            if upper >= 0:
+                return "INCONCLUSIVE"
+    return "ROBUST_IMPROVEMENT"
+
+
 def decide(source=SOURCE):
     decision = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -51,6 +77,7 @@ def decide(source=SOURCE):
     calibrated_blends = report.get("calibrated_blend_metrics") or {}
     eligible = report.get("weights_better_on_both_metrics") or []
     final_holdout = report.get("final_holdout") or {}
+    bootstrap_robustness = _bootstrap_robustness(final_holdout)
 
     decision.update({
         "hybrid_status": report.get("status"),
@@ -61,6 +88,7 @@ def decide(source=SOURCE):
         "eligible_blend_weights": [],
         "calibrated_blend_metrics": calibrated_blends,
         "final_holdout": final_holdout,
+        "bootstrap_robustness": bootstrap_robustness,
         "ece_tolerance_vs_market": ECE_TOLERANCE_VS_MARKET,
         "production_enabled": False,
     })

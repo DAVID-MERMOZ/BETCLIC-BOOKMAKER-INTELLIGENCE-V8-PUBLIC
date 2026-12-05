@@ -1,4 +1,7 @@
 import unittest
+import tempfile
+import csv
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from baseline_market_evaluation import CLASSES
@@ -9,6 +12,9 @@ from hybrid_model_experiment import (
     chronological_calibration_rows,
     fit_temperature,
     evaluate_final_holdout,
+    paired_bootstrap_loss_differences,
+    build_final_holdout_prediction_rows,
+    write_final_holdout_predictions,
 )
 
 
@@ -68,6 +74,60 @@ class HybridTemperatureCalibrationTests(unittest.TestCase):
                 others[1]: (1.0 - confidence) * 0.4,
             },
         }
+
+    def test_paired_bootstrap_confidence_interval_favors_consistently_better_candidate(self):
+        outcomes = [CLASSES[i % len(CLASSES)] for i in range(60)]
+        candidate = [self._prob_row(outcome, 0.75) for outcome in outcomes]
+        baseline = [self._prob_row(outcome, 0.55) for outcome in outcomes]
+        result = paired_bootstrap_loss_differences(
+            candidate, baseline, n_resamples=300, seed=17
+        )
+        self.assertTrue(result["available"])
+        self.assertEqual(result["n"], 60)
+        self.assertLess(result["brier_difference_ci_95"][1], 0)
+        self.assertLess(result["log_loss_difference_ci_95"][1], 0)
+        self.assertEqual(result["brier_probability_improved"], 1.0)
+        self.assertEqual(result["log_loss_probability_improved"], 1.0)
+
+    def test_paired_bootstrap_is_deterministic(self):
+        outcomes = [CLASSES[i % len(CLASSES)] for i in range(45)]
+        candidate = [self._prob_row(outcome, 0.68) for outcome in outcomes]
+        baseline = [self._prob_row(outcome, 0.57) for outcome in outcomes]
+        first = paired_bootstrap_loss_differences(candidate, baseline, 250, 42)
+        second = paired_bootstrap_loss_differences(candidate, baseline, 250, 42)
+        self.assertEqual(first, second)
+
+    def test_private_holdout_audit_rows_have_probabilities_but_no_team_names(self):
+        kickoff = datetime(2026, 12, 1, 18, tzinfo=timezone.utc)
+        candidate = [{"match_id": "private-id", "kickoff": kickoff,
+                      **self._prob_row("HOME", 0.70)}]
+        market = [{"match_id": "private-id", "kickoff": kickoff,
+                   **self._prob_row("HOME", 0.55)}]
+        team = [{"match_id": "private-id", "kickoff": kickoff,
+                 **self._prob_row("HOME", 0.60)}]
+        rows = build_final_holdout_prediction_rows(candidate, market, team, 0.3)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["match_id"], "private-id")
+        self.assertEqual(rows[0]["actual_outcome"], "HOME")
+        self.assertIn("hybrid_home", rows[0])
+        self.assertFalse(any("team_name" in key for key in rows[0]))
+
+    def test_holdout_audit_csv_is_written_to_requested_private_path(self):
+        kickoff = datetime(2026, 12, 1, 18, tzinfo=timezone.utc)
+        candidate = [{"match_id": "private-id", "kickoff": kickoff,
+                      **self._prob_row("DRAW", 0.7)}]
+        market = [{"match_id": "private-id", "kickoff": kickoff,
+                   **self._prob_row("DRAW", 0.55)}]
+        team = [{"match_id": "private-id", "kickoff": kickoff,
+                 **self._prob_row("DRAW", 0.6)}]
+        rows = build_final_holdout_prediction_rows(candidate, market, team, 0.4)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "holdout.csv"
+            self.assertEqual(write_final_holdout_predictions(rows, path), 1)
+            with path.open(encoding="utf-8", newline="") as handle:
+                parsed = list(csv.DictReader(handle))
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["actual_outcome"], "DRAW")
 
     def test_final_holdout_selects_weight_before_untouched_later_segment(self):
         outcomes = [CLASSES[i % len(CLASSES)] for i in range(100)]
