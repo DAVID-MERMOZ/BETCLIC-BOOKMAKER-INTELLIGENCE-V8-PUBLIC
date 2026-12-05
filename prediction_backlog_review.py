@@ -17,7 +17,8 @@ OUTPUT_PATH = Path("reports/prediction_backlog_review.csv")
 HIGH_SIMILARITY = 0.95
 MAX_DELTA_HOURS = 6.0
 FIELDS = [
-    "match_id", "match_name", "kickoff_utc", "prediction_snapshots",
+    "match_id", "match_name", "kickoff_utc", "prediction_names_seen",
+    "prediction_kickoffs_seen", "identity_conflict_reasons", "prediction_snapshots",
     "valid_prematch_snapshots", "candidate_id", "provider", "provider_match_id",
     "provider_match", "provider_date", "score", "home_similarity",
     "away_similarity", "date_delta_hours", "candidate_score",
@@ -114,8 +115,19 @@ def build_backlog(conn, registry_rows, as_of=None):
         if kickoff is None or kickoff >= now or match_id in confirmed_ids:
             continue
 
-        # Conflicting identities under one prediction ID are never silently joined.
-        inconsistent = len(kickoffs) != 1 or len(names) != 1
+        # Keep the exact identity variants visible for human diagnosis; never
+        # normalize or auto-join conflicting prediction IDs in this report.
+        names_seen = " || ".join(sorted(name for name in names if name))
+        kickoffs_seen = " || ".join(sorted(
+            stamp.isoformat() for stamp in kickoffs if stamp is not None
+        ))
+        conflict_reasons = []
+        if len(names) != 1:
+            conflict_reasons.append("MULTIPLE_MATCH_NAMES")
+        if len(kickoffs) != 1:
+            conflict_reasons.append("MULTIPLE_OR_INVALID_KICKOFFS")
+        identity_conflict_reasons = ";".join(conflict_reasons)
+        inconsistent = bool(identity_conflict_reasons)
         base = predictions[0]
         candidates = candidates_by_match.get(match_id, [])
         scored = []
@@ -153,6 +165,9 @@ def build_backlog(conn, registry_rows, as_of=None):
                 "match_id": match_id,
                 "match_name": base.get("match_name") or "",
                 "kickoff_utc": kickoff.isoformat(),
+                "prediction_names_seen": names_seen,
+                "prediction_kickoffs_seen": kickoffs_seen,
+                "identity_conflict_reasons": identity_conflict_reasons,
                 "prediction_snapshots": len(predictions),
                 "valid_prematch_snapshots": len(valid),
                 "review_priority": priority,
