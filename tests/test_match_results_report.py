@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from match_results_report import norm, split_teams, similarity, parse_date, squad_profile, squad_compatible, date_similarity, diagnostic_reason, load_manual_confirmed_ids, MAX_DATE_DELTA_HOURS, split_historical_and_upcoming
+from match_results_report import norm, split_teams, similarity, parse_date, squad_profile, squad_compatible, date_similarity, diagnostic_reason, load_manual_confirmed_ids, load_non_evaluable_fixtures, build_non_evaluable_report_row, MAX_DATE_DELTA_HOURS, split_historical_and_upcoming
 
 
 class MatchReportTests(unittest.TestCase):
@@ -247,6 +247,44 @@ class MatchReportTests(unittest.TestCase):
                 writer.writeheader()
                 writer.writerows(rows)
             self.assertEqual(load_manual_confirmed_ids(path), {"manual-1"})
+
+    def test_non_evaluable_registry_loads_only_explicit_postponed_or_abandoned_statuses(self):
+        rows = [
+            {"betclic_match_id": "postponed-1", "fixture_status": "POSTPONED",
+             "non_evaluable_reason": "Fixture postponed", "score_at_abandonment": ""},
+            {"betclic_match_id": "abandoned-1", "fixture_status": "ABANDONED",
+             "non_evaluable_reason": "Abandoned at half-time", "score_at_abandonment": "0-2 at HT"},
+            {"betclic_match_id": "invalid-1", "fixture_status": "PENDING",
+             "non_evaluable_reason": "Not confirmed", "score_at_abandonment": ""},
+            {"betclic_match_id": "", "fixture_status": "POSTPONED",
+             "non_evaluable_reason": "Missing identity", "score_at_abandonment": ""},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "non_evaluable.csv"
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+            loaded = load_non_evaluable_fixtures(path)
+        self.assertEqual(set(loaded), {"postponed-1", "abandoned-1"})
+        self.assertEqual(loaded["abandoned-1"]["score_at_abandonment"], "0-2 at HT")
+
+    def test_non_evaluable_report_never_promotes_interim_score_to_final_score(self):
+        match = {
+            "match_id": 123,
+            "match_name": "Home - Away",
+            "match_date": "2026-11-28T12:00:00Z",
+            "competition_name": "Test League",
+        }
+        fixture = {
+            "fixture_status": "ABANDONED",
+            "non_evaluable_reason": "Match abandoned at half-time",
+            "score_at_abandonment": "0-2 at half-time",
+        }
+        row = build_non_evaluable_report_row(match, fixture)
+        self.assertEqual(row["decision"], "NON_EVALUABLE_ABANDONED")
+        self.assertEqual(row["score"], "")
+        self.assertIn("0-2 at half-time", row["best_rejected_match"])
 
     def test_historical_gap_split_excludes_recent_and_upcoming_matches(self):
         rows = [
