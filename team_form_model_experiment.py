@@ -520,6 +520,38 @@ def prediction_action_status(history_quality, comparison_status, model_status):
     return "ELIGIBLE_FOR_REVIEW_ONLY"
 
 
+UPCOMING_HISTORY_GAPS_PATH = Path("reports/upcoming_team_history_gaps.csv")
+UPCOMING_HISTORY_GAP_FIELDS = [
+    "match_id", "match_name", "kickoff_utc", "home_team", "away_team",
+    "home_prior_matches", "away_prior_matches", "home_team_key", "away_team_key",
+    "missing_history_teams", "diagnostic",
+]
+
+
+def history_gap_record(match_id, match_name, kickoff, home, away, home_n, away_n):
+    """Expose les équipes sans historique fournisseur; n'effectue aucun rapprochement flou."""
+    missing = []
+    if int(home_n) == 0:
+        missing.append("HOME:" + str(home))
+    if int(away_n) == 0:
+        missing.append("AWAY:" + str(away))
+    if not missing:
+        return None
+    return {
+        "match_id": str(match_id),
+        "match_name": str(match_name or ""),
+        "kickoff_utc": kickoff.isoformat() if kickoff else "",
+        "home_team": str(home or ""),
+        "away_team": str(away or ""),
+        "home_prior_matches": int(home_n),
+        "away_prior_matches": int(away_n),
+        "home_team_key": team_key(home) if home else "",
+        "away_team_key": team_key(away) if away else "",
+        "missing_history_teams": ";".join(missing),
+        "diagnostic": "NO_PRIOR_PROVIDER_HISTORY_EXACT_CANONICAL_KEY",
+    }
+
+
 def build_upcoming_dataset(db_path=DB_PATH):
     path = Path(db_path)
     now = datetime.now(timezone.utc)
@@ -550,6 +582,7 @@ def build_upcoming_dataset(db_path=DB_PATH):
             for mid, selection, price, collected_at in odds_rows:
                 odds_by_match[str(mid)].append((selection, price, collected_at))
     upcoming, rejected = [], defaultdict(int)
+    history_gaps = []
     for match_id, name, match_date, competition_name in fixtures:
         kickoff = parse_utc(match_date)
         if kickoff is None:
@@ -568,6 +601,11 @@ def build_upcoming_dataset(db_path=DB_PATH):
         hf = team_form(history, home, kickoff, minimum_matches=1)
         af = team_form(history, away, kickoff, minimum_matches=1)
         if hf is None or af is None:
+            gap = history_gap_record(
+                match_id, name, kickoff, home, away, home_n, away_n
+            )
+            if gap is not None:
+                history_gaps.append(gap)
             rejected["no_prior_match_even_with_fallback"] += 1
             continue
         home_last5 = team_last_five_details(history, home, kickoff)
@@ -600,6 +638,13 @@ def build_upcoming_dataset(db_path=DB_PATH):
                          "market_movement": market_movement,
                          "web_research": web_research})
     upcoming.sort(key=lambda r: r["kickoff"])
+    UPCOMING_HISTORY_GAPS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with UPCOMING_HISTORY_GAPS_PATH.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=UPCOMING_HISTORY_GAP_FIELDS)
+        writer.writeheader()
+        writer.writerows(history_gaps)
+    print("FIXTURES FUTURES SANS HISTORIQUE FOURNISSEUR :", len(history_gaps))
+    print("DIAGNOSTIC DES ECARTS D'HISTORIQUE :", UPCOMING_HISTORY_GAPS_PATH)
     return upcoming, dict(rejected)
 
 

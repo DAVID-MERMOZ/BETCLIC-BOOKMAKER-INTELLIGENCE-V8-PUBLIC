@@ -581,6 +581,7 @@ jobs:
             reports/hybrid_market_form_experiment.json
             reports/model_release_decision.json
             reports/team_form_predictions.csv
+            reports/upcoming_team_history_gaps.csv
             reports/team_form_oof_predictions.csv
             reports/todays_sample_predictions.csv
             reports/telegram_prediction_state.json

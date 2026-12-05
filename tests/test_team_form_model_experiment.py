@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone, timedelta
 
-from team_form_model_experiment import (team_form, evaluate, fit_final_model, team_key,
+from team_form_model_experiment import (team_form, evaluate, fit_final_model, team_key, history_gap_record,
                                         latest_complete_1x2_snapshot, prediction_action_status,
                                         team_form_features, _history_from_provider_rows,
                                         public_evaluation_summary, build_calibration_oof_predictions)
@@ -15,6 +15,21 @@ class TeamFormTests(unittest.TestCase):
         self.assertEqual(team_key("Naples"), team_key("SSC Napoli"))
         self.assertNotEqual(team_key("Arsenal"), team_key("Arsenal F."))
         self.assertNotEqual(team_key("Barcelona"), team_key("Barcelona U19"))
+
+    def test_history_gap_diagnostic_names_only_sides_with_zero_prior_matches(self):
+        kickoff = datetime(2026, 12, 5, 15, tzinfo=timezone.utc)
+        row = history_gap_record(
+            "fixture-1", "Alpha FC - Beta FC", kickoff,
+            "Alpha FC", "Beta FC", 0, 3,
+        )
+        self.assertEqual(row["missing_history_teams"], "HOME:Alpha FC")
+        self.assertEqual(row["home_prior_matches"], 0)
+        self.assertEqual(row["away_prior_matches"], 3)
+        self.assertEqual(row["diagnostic"], "NO_PRIOR_PROVIDER_HISTORY_EXACT_CANONICAL_KEY")
+        self.assertIsNone(history_gap_record(
+            "fixture-2", "Alpha FC - Beta FC", kickoff,
+            "Alpha FC", "Beta FC", 1, 2,
+        ))
 
     def test_history_deduplicates_same_match_across_providers(self):
         rows = [
