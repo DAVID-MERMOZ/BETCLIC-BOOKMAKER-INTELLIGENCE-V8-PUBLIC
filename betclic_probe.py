@@ -10,7 +10,7 @@ from database import initialize_database, save_match, save_odds
 MAX_WORKERS = 10
 MAX_PAGES = 10
 PAGE_SIZE = 40
-MAX_UPCOMING_MATCHES = 30
+MAX_UPCOMING_MATCHES = 120
 DETAIL_RETRIES = 2
 DB_PATH = "data/betclic_history.db"
 

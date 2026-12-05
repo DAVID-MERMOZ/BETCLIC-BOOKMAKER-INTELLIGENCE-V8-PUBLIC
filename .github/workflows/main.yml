@@ -306,7 +306,7 @@ jobs:
         run: python api_football_context.py
 
       - name: Executer la collecte Betclic
-        timeout-minutes: 10
+        timeout-minutes: 15
         continue-on-error: true
         run: python betclic_probe.py
 
@@ -329,6 +329,39 @@ jobs:
 
       - name: Evaluer le modele independant de forme des equipes
         run: python team_form_model_experiment.py
+
+      # Les noms/IDs de fixtures sans historique restent dans le depot prive.
+      - name: Sauvegarder le diagnostic prive des lacunes d'historique futures
+        if: always() && hashFiles('reports/upcoming_team_history_gaps.csv') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          private_repo=/tmp/betclic-private-validation
+          test -d "$private_repo/.git"
+          pushed=false
+          for attempt in 1 2 3; do
+            git -C "$private_repo" fetch origin main
+            git -C "$private_repo" reset --hard origin/main
+            mkdir -p "$private_repo/reports"
+            cp reports/upcoming_team_history_gaps.csv "$private_repo/reports/upcoming_team_history_gaps.csv"
+            git -C "$private_repo" add reports/upcoming_team_history_gaps.csv
+            if git -C "$private_repo" diff --cached --quiet; then
+              echo "Diagnostic prive des lacunes deja a jour."
+              pushed=true
+              break
+            fi
+            git -C "$private_repo" commit -m "Refresh private upcoming team history gaps"
+            if git -C "$private_repo" push origin HEAD:main; then
+              pushed=true
+              break
+            fi
+            echo "Push prive concurrent refuse; nouvelle tentative $attempt."
+            sleep "$attempt"
+          done
+          test "$pushed" = true
+          echo "Diagnostic nominatif synchronise uniquement dans le depot prive."
 
       - name: Comparer le modele hybride au marche en validation chronologique
         run: python hybrid_model_experiment.py
