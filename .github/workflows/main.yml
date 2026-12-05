@@ -228,6 +228,13 @@ jobs:
         continue-on-error: true
         run: python espn_results.py
 
+      - name: Enrichir les competitions des matchs Betclic historiques (sans ecrasement)
+        timeout-minutes: 8
+        continue-on-error: true
+        env:
+          BETCLIC_COMPETITION_BACKFILL_APPROVED: YES
+        run: python backfill_competition_metadata.py --apply --limit 50
+
       # Le registre nominatif est conserve uniquement dans le depot prive.
       - name: Restaurer le registre prive de validation humaine
         env:
@@ -254,6 +261,11 @@ jobs:
           # Le détail nominatif des rapprochements rejetés reste exclusivement privé.
           test -s reports/unmatched_matches.csv
           cp reports/unmatched_matches.csv /tmp/betclic-private-validation/reports/unmatched_matches_audit.csv
+          for report in historical_unmatched_matches.csv upcoming_or_recent_unmatched_matches.csv historical_matches_to_review.csv upcoming_or_recent_matches_to_review.csv historical_unmatched_by_competition.csv historical_match_recovery_summary.json competition_metadata_backfill.json; do
+            if [ -s "reports/$report" ]; then
+              cp "reports/$report" "/tmp/betclic-private-validation/reports/$report"
+            fi
+          done
           private_repo=/tmp/betclic-private-validation
           git -C "$private_repo" config user.name "BETCLIC validation workflow"
           git -C "$private_repo" config user.email "actions@users.noreply.github.com"

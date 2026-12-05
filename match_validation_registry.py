@@ -7,7 +7,7 @@ SOURCE = Path("reports/matches_to_review.csv")
 REGISTRY = Path("reports/match_validation_registry.csv")
 FIELDS = [
     "candidate_id", "source_run_id", "betclic_match_id", "betclic_match",
-    "betclic_date", "provider", "provider_match_id", "provider_competition",
+    "betclic_competition", "betclic_date", "provider", "provider_match_id", "provider_competition",
     "provider_match", "provider_date", "score", "home_similarity",
     "away_similarity", "date_delta_hours", "candidate_score", "rank",
     "decision", "results_in_window", "football_data_in_window", "sportscore_in_window",
