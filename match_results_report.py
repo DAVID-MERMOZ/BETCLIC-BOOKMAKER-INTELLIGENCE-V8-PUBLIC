@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 import re
 import sqlite3
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -268,6 +268,23 @@ def parse_date(value):
         return None
 
 
+def split_historical_and_upcoming(rows, now_utc=None, grace_hours=6):
+    """Separate completed-time-window gaps from live/recent/upcoming fixtures."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    cutoff = now_utc.astimezone(timezone.utc) - timedelta(hours=grace_hours)
+    historical, upcoming_or_recent = [], []
+    for row in rows:
+        kickoff = parse_date(row.get("betclic_date"))
+        if kickoff is not None and kickoff < cutoff:
+            historical.append(row)
+        else:
+            # Invalid dates remain visible but are never misclassified as historical.
+            upcoming_or_recent.append(row)
+    return historical, upcoming_or_recent
+
+
 def squad_profile(value):
     """Retourne les marqueurs d'équipe (féminine, jeunes, réserve)."""
     tokens = set(_normalized_tokens(value))
@@ -363,7 +380,7 @@ def main():
     with sqlite3.connect(f"file:{DB}?mode=ro", uri=True) as conn:
         conn.row_factory = sqlite3.Row
         betclic = conn.execute(
-            "SELECT match_id, match_name, match_date, sport FROM matches ORDER BY match_date"
+            "SELECT match_id, match_name, match_date, sport, competition_name FROM matches ORDER BY match_date"
         ).fetchall()
         results = conn.execute("""
             SELECT provider, provider_match_id, competition_code, competition_name,
@@ -373,7 +390,7 @@ def main():
         """, PROVIDERS).fetchall()
 
     fields = [
-        "betclic_match_id", "betclic_match", "betclic_date", "provider", "provider_match_id",
+        "betclic_match_id", "betclic_match", "betclic_competition", "betclic_date", "provider", "provider_match_id",
         "provider_competition", "provider_match", "provider_date", "score",
         "home_similarity", "away_similarity", "date_delta_hours",
         "candidate_score", "rank", "decision", "results_in_window",
@@ -391,6 +408,7 @@ def main():
         if not b["match_id"]:
             non_evaluable.append({
                 "betclic_match_id": "", "betclic_match": b["match_name"] or "",
+                "betclic_competition": b["competition_name"] or "",
                 "betclic_date": b["match_date"] or "", "provider": "", "provider_match_id": "",
                 "provider_competition": "", "provider_match": "", "provider_date": "",
                 "score": "", "home_similarity": "", "away_similarity": "",
@@ -412,6 +430,7 @@ def main():
         if not bh or not ba or not bd:
             non_evaluable.append({
                 "betclic_match_id": str(b["match_id"]), "betclic_match": b["match_name"] or "",
+                "betclic_competition": b["competition_name"] or "",
                 "betclic_date": b["match_date"] or "", "provider": "", "provider_match_id": "",
                 "provider_competition": "", "provider_match": "", "provider_date": "",
                 "score": "", "home_similarity": "", "away_similarity": "",
@@ -488,6 +507,7 @@ def main():
                 decision = "FAIBLE_SIMILARITE_A_CONTROLER"
             row = {
                 "betclic_match_id": str(b["match_id"]), "betclic_match": b["match_name"] or "",
+                "betclic_competition": b["competition_name"] or "",
                 "betclic_date": b["match_date"] or "", "provider": r["provider"], "provider_match_id": str(r["provider_match_id"]),
                 "provider_competition": r["competition_code"] or r["competition_name"] or "",
                 "provider_match": f'{r["home_team"]} - {r["away_team"]}',
@@ -518,6 +538,59 @@ def main():
     write_csv(OUT / "matches_to_review.csv", review, fields)
     write_csv(OUT / "unmatched_matches.csv", unmatched, fields)
     write_csv(OUT / "non_evaluable_matches.csv", non_evaluable, fields)
+
+    now_utc = datetime.now(timezone.utc)
+    historical_unmatched, upcoming_unmatched = split_historical_and_upcoming(
+        unmatched, now_utc=now_utc, grace_hours=6
+    )
+    historical_review, upcoming_review = split_historical_and_upcoming(
+        review, now_utc=now_utc, grace_hours=6
+    )
+    write_csv(OUT / "historical_unmatched_matches.csv", historical_unmatched, fields)
+    write_csv(OUT / "upcoming_or_recent_unmatched_matches.csv", upcoming_unmatched, fields)
+    write_csv(OUT / "historical_matches_to_review.csv", historical_review, fields)
+    write_csv(OUT / "upcoming_or_recent_matches_to_review.csv", upcoming_review, fields)
+
+    competition_counts = Counter(
+        (row.get("betclic_competition") or "").strip() or "UNKNOWN"
+        for row in historical_unmatched
+    )
+    write_csv(
+        OUT / "historical_unmatched_by_competition.csv",
+        [{"competition_name": name, "unmatched_matches": count}
+         for name, count in sorted(competition_counts.items(), key=lambda item: (-item[1], item[0]))],
+        ["competition_name", "unmatched_matches"],
+    )
+    total_matches = len(betclic)
+    named_competitions = sum(
+        1 for match in betclic
+        if (match["competition_name"] or "").strip()
+    )
+    historical_summary = {
+        "generated_at_utc": now_utc.isoformat(),
+        "historical_cutoff_hours_after_kickoff": 6,
+        "total_betclic_matches": total_matches,
+        "matches_with_competition_name": named_competitions,
+        "matches_missing_competition_name": total_matches - named_competitions,
+        "competition_metadata_coverage_pct": round(100 * named_competitions / total_matches, 2) if total_matches else 0.0,
+        "manual_confirmed_skipped_current_matches": manual_confirmed_skipped,
+        "historical_unmatched_matches": len(historical_unmatched),
+        "upcoming_or_recent_unmatched_matches": len(upcoming_unmatched),
+        "historical_candidates_to_review": len(historical_review),
+        "upcoming_or_recent_candidates_to_review": len(upcoming_review),
+        "historical_non_evaluable_matches": sum(
+            1 for row in non_evaluable
+            if (parse_date(row.get("betclic_date")) or now_utc) < now_utc - timedelta(hours=6)
+        ),
+        "historical_unmatched_by_competition": [
+            {"competition_name": name, "unmatched_matches": count}
+            for name, count in sorted(competition_counts.items(), key=lambda item: (-item[1], item[0]))
+        ],
+    }
+    (OUT / "historical_match_recovery_summary.json").write_text(
+        __import__("json").dumps(historical_summary, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
 
     print("RAPPROCHEMENT : AUCUNE LIAISON ECRITE")
     print("Matchs Betclic football avec ID :", sum(1 for b in betclic if b["match_id"] and (b["sport"] or "").lower() == "football"))
