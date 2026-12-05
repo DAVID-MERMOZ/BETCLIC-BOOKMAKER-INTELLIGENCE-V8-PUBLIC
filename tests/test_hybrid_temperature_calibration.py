@@ -98,7 +98,17 @@ class HybridTemperatureCalibrationTests(unittest.TestCase):
         }
         # Make the selected 0.3 blend poor only in the final 30 observations.
         for i in range(70, 100):
-            predictions[0.3][i] = self._prob_row(CLASSES[(i + 1) % len(CLASSES)], 0.70)
+            actual = outcomes[i]
+            wrong = CLASSES[(i + 1) % len(CLASSES)]
+            others = [label for label in CLASSES if label != wrong]
+            predictions[0.3][i] = {
+                "outcome": actual,
+                "probs": {
+                    wrong: 0.70,
+                    others[0]: 0.18,
+                    others[1]: 0.12,
+                },
+            }
         kickoffs = [datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(hours=i)
                     for i in range(100)]
 
