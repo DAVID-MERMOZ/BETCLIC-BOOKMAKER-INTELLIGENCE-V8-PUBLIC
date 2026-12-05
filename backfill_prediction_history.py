@@ -22,6 +22,7 @@ from match_results_report import (
 PUBLIC_REPO = "DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8-PUBLIC"
 PRIVATE_REPO = "DAVID-MERMOZ/BETCLIC-BOOKMAKER-INTELLIGENCE-V8"
 MAIN_WORKFLOW = ".github/workflows/main.yml"
+PILOT_WORKFLOW = ".github/workflows/pilot-validation.yml"
 DB_PATH = Path("data/betclic_history.db")
 MAX_RUNS_PER_EXECUTION = 12
 ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 45
@@ -77,9 +78,9 @@ def gh(*args):
     return result.stdout
 
 
-def list_runs(repo=PUBLIC_REPO):
+def list_runs(repo=PUBLIC_REPO, workflow_path=MAIN_WORKFLOW):
     output = gh("api", "--paginate", "--jq",
-                '.workflow_runs[] | select(.path == "' + MAIN_WORKFLOW +
+                '.workflow_runs[] | select(.path == "' + workflow_path +
                 '" and .conclusion == "success") | [.id, .created_at] | @tsv',
                 f"repos/{repo}/actions/runs?per_page=100")
     runs = []
@@ -103,7 +104,8 @@ def list_run_sources():
     sources = [
         (repo, run_id, created_at)
         for repo in (PUBLIC_REPO, PRIVATE_REPO)
-        for run_id, created_at in list_runs(repo)
+        for workflow_path in (MAIN_WORKFLOW, PILOT_WORKFLOW)
+        for run_id, created_at in list_runs(repo, workflow_path)
     ]
     return sorted(sources, key=lambda item: item[2], reverse=True)
 
@@ -411,11 +413,18 @@ def main():
     args = parser.parse_args()
     if args.apply and os.getenv("BETCLIC_BACKFILL_APPROVED") != "YES":
         raise SystemExit("--apply requires BETCLIC_BACKFILL_APPROVED=YES")
-    public_runs = list_runs(PUBLIC_REPO)
-    private_runs = list_runs(PRIVATE_REPO)
+    public_main_runs = list_runs(PUBLIC_REPO, MAIN_WORKFLOW)
+    private_main_runs = list_runs(PRIVATE_REPO, MAIN_WORKFLOW)
+    public_pilot_runs = list_runs(PUBLIC_REPO, PILOT_WORKFLOW)
+    private_pilot_runs = list_runs(PRIVATE_REPO, PILOT_WORKFLOW)
     runs = [
         (repo, run_id, created_at)
-        for repo, source_runs in ((PUBLIC_REPO, public_runs), (PRIVATE_REPO, private_runs))
+        for repo, source_runs in (
+            (PUBLIC_REPO, public_main_runs),
+            (PRIVATE_REPO, private_main_runs),
+            (PUBLIC_REPO, public_pilot_runs),
+            (PRIVATE_REPO, private_pilot_runs),
+        )
         for run_id, created_at in source_runs
     ]
     runs.sort(key=lambda item: item[2], reverse=True)
@@ -479,9 +488,11 @@ def main():
     print("BACKFILL_NAME_DATE_CROSSWALK", audit_name_date_crosswalk(archived_fixtures))
     print("BACKFILL_SUMMARY", {
         "mode": "APPLY" if args.apply else "DRY_RUN",
-        "available_public_runs": len(public_runs),
-        "available_private_runs": len(private_runs),
-        "available_main_runs_total": len(runs),
+        "available_public_main_runs": len(public_main_runs),
+        "available_private_main_runs": len(private_main_runs),
+        "available_public_pilot_runs": len(public_pilot_runs),
+        "available_private_pilot_runs": len(private_pilot_runs),
+        "available_prediction_workflow_runs_total": len(runs),
         "previously_scanned_runs": len(scanned_runs) - sum(
             1 for repo, run_id, _ in selected_runs
             if checkpoint_run_key(repo, run_id) in scanned_runs
