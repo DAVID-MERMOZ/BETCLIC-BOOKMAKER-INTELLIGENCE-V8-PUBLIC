@@ -14,6 +14,7 @@ class TeamFormTests(unittest.TestCase):
 
     def test_curated_aliases_match_but_squad_categories_stay_separate(self):
         self.assertEqual(team_key("Naples"), team_key("SSC Napoli"))
+        self.assertEqual(team_key("Ballymena"), team_key("Ballymena United"))
         self.assertNotEqual(team_key("Arsenal"), team_key("Arsenal F."))
         self.assertNotEqual(team_key("Barcelona"), team_key("Barcelona U19"))
 
@@ -43,13 +44,13 @@ class TeamFormTests(unittest.TestCase):
              "home": "ballymena women|women", "away": "linfield women|women", "hg": 1, "ag": 0},
         ]
         row = history_gap_record(
-            "fixture-3", "Ballymena - Opponent", kickoff,
-            "Ballymena", "Opponent", 0, 0, history=history,
+            "fixture-3", "Ballymena Town - Opponent", kickoff,
+            "Ballymena Town", "Opponent", 0, 0, history=history,
         )
         self.assertIn("ballymena united|:0.", row["home_similar_history_keys"])
         self.assertNotIn("ballymena women|women", row["home_similar_history_keys"])
         self.assertEqual(row["home_prior_matches"], 0)
-        self.assertEqual(row["home_team_key"], "ballymena|")
+        self.assertEqual(row["home_team_key"], "ballymena town|")
 
     def test_history_uses_exact_source_verified_manual_results(self):
         conn = sqlite3.connect(":memory:")
