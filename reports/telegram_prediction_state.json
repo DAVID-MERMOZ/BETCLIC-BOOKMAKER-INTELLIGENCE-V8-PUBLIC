@@ -1,9 +1,7 @@
 {
   "pending": {
     "todays_sample_predictions.csv": {
-      "attempting_parts": [
-        2
-      ],
+      "attempting_parts": [],
       "revision": true,
       "row_signatures": {
         "000d8bae13600b5d914096982fc8184ed16bab890eece1c647b2ef885fe9cae0": "4900b2c12bc858c515bccf2b94130485cd3a912032d82f5c6df5f356516f8b43",
@@ -19,7 +17,8 @@
       },
       "sent_parts": [
         0,
-        1
+        1,
+        2
       ],
       "signature": "ff3df4b3dbbb925d0d8f88d9c2278e28a761f2c50debac6f9d1e8bede7a9bb69",
       "total_parts": 3,
