@@ -247,6 +247,9 @@ jobs:
           if [ -s /tmp/betclic-private-validation/reports/match_validation_registry.csv ]; then
             cp /tmp/betclic-private-validation/reports/match_validation_registry.csv reports/match_validation_registry.csv
           fi
+          if [ -s /tmp/betclic-private-validation/reports/non_evaluable_fixtures.csv ]; then
+            cp /tmp/betclic-private-validation/reports/non_evaluable_fixtures.csv reports/non_evaluable_fixtures.csv
+          fi
 
       - name: Construire et synchroniser les candidats de validation
         timeout-minutes: 8
