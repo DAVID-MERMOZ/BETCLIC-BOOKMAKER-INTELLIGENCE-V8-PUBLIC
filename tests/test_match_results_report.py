@@ -1,8 +1,9 @@
 import csv
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
-from match_results_report import norm, split_teams, similarity, parse_date, squad_profile, squad_compatible, date_similarity, diagnostic_reason, load_manual_confirmed_ids, MAX_DATE_DELTA_HOURS
+from match_results_report import norm, split_teams, similarity, parse_date, squad_profile, squad_compatible, date_similarity, diagnostic_reason, load_manual_confirmed_ids, MAX_DATE_DELTA_HOURS, split_historical_and_upcoming
 
 
 class MatchReportTests(unittest.TestCase):
@@ -246,6 +247,24 @@ class MatchReportTests(unittest.TestCase):
                 writer.writeheader()
                 writer.writerows(rows)
             self.assertEqual(load_manual_confirmed_ids(path), {"manual-1"})
+
+    def test_historical_gap_split_excludes_recent_and_upcoming_matches(self):
+        rows = [
+            {"betclic_date": "2026-12-05T00:00:00Z", "betclic_match": "Past - Match"},
+            {"betclic_date": "2026-12-05T04:00:00Z", "betclic_match": "Recent - Match"},
+            {"betclic_date": "2026-12-06T12:00:00Z", "betclic_match": "Future - Match"},
+            {"betclic_date": "invalid", "betclic_match": "Unknown - Date"},
+        ]
+        historical, upcoming = split_historical_and_upcoming(
+            rows,
+            now_utc=datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc),
+            grace_hours=6,
+        )
+        self.assertEqual([row["betclic_match"] for row in historical], ["Past - Match"])
+        self.assertEqual(
+            [row["betclic_match"] for row in upcoming],
+            ["Recent - Match", "Future - Match", "Unknown - Date"],
+        )
 
     def test_parse_date_accepts_utc_and_rejects_invalid(self):
         self.assertIsNotNone(parse_date("2026-11-20T12:00:00Z"))
