@@ -43,6 +43,7 @@ def decide(source=SOURCE):
     market = report.get("market_metrics") or {}
     team_form = report.get("team_form_metrics") or {}
     blends = report.get("blend_metrics") or {}
+    calibrated_blends = report.get("calibrated_blend_metrics") or {}
     eligible = report.get("weights_better_on_both_metrics") or []
 
     decision.update({
