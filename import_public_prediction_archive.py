@@ -85,7 +85,7 @@ def import_snapshots(public_db=PUBLIC_DB, private_db=PRIVATE_DB):
               "archive_run_rows_present": imported,
               "previous_private_total": before,
               "result_fields_imported": False}
-    print("IMPORT ARCHIVE PUBLIQUE -> BASE PRIVEE :", result)
+    print("IMPORT ARCHIVE PRE-MATCH -> BASE PRIVEE :", result)
     return result
 
 
