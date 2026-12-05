@@ -110,13 +110,6 @@ def list_run_sources():
     return sorted(sources, key=lambda item: item[2], reverse=True)
 
 
-def select_run_batch(runs, limit=MAX_RUNS_PER_EXECUTION):
-    """Process only the newest bounded set; artifact checkpoints resume the rest."""
-    if limit < 1:
-        raise ValueError("limit must be positive")
-    return list(runs)[:limit]
-
-
 def artifact_names(run_id, repo=PUBLIC_REPO):
     # Artifact upload time is a conservative upper bound for when its CSV existed.
     # Run creation can precede prediction generation and admit post-kickoff rows.
