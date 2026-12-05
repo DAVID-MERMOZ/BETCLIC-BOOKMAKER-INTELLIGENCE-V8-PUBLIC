@@ -20,6 +20,7 @@ class TelegramDeliveryStatusTests(unittest.TestCase):
                 "sources": {},
                 "pending": {
                     "predictions.csv": {
+                        "signature": "test-signature",
                         "total_parts": 3,
                         "sent_parts": [0],
                         "uncertain_parts": [1],
