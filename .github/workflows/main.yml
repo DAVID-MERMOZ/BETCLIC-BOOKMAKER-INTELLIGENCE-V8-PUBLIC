@@ -19,6 +19,8 @@ on:
       - "reports/telegram_delivery_recovery.json"
       - "prediction_history_evaluation.py"
       - ".github/workflows/calibration-candidate-audit.yml"
+      - "tests/**"
+      - "docs/**"
 
   workflow_dispatch:
 

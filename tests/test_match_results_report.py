@@ -121,6 +121,8 @@ class MatchReportTests(unittest.TestCase):
             ("Amazulu Durban", "AmaZulu"),
             ("Kifisias AE", "AE Kifisias"),
             ("Zrinjski Mostar", "HSK Zrinjski Mostar"),
+            ("Briton Ferry", "Briton Ferry Llansawel AFC"),
+            ("Nyiregyhaza Spartacus FC", "Nyiregyhaza"),
         ]
         for short_name, provider_name in aliases:
             with self.subTest(short_name=short_name):

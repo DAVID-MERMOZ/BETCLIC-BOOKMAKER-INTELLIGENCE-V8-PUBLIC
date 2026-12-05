@@ -213,6 +213,8 @@ TEAM_ALIASES = {
     "amazulu durban": "amazulu",
     "kifisias ae": "ae kifisias",
     "zrinjski mostar": "hsk zrinjski mostar",
+    "briton ferry": "briton ferry llansawel",
+    "nyiregyhaza spartacus": "nyiregyhaza",
 }
 MAX_DATE_DELTA_HOURS = 12
 MIN_CANDIDATE_SCORE = 0.75  # Seuil utile : 0.62 etait inferieur au minimum mathematique de 0.72.

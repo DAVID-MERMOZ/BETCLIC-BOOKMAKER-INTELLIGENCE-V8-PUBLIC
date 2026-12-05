@@ -37,3 +37,12 @@ These are French-to-English country-name translations. The women's squad marker 
 - Women's, youth, and reserve profiles remain separate.
 - The aliases only allow the model to find the correct provider team-history key; they do not create missing historical matches or fabricate results.
 - Uncertain candidates remain unresolved.
+
+## Additional exact variants — private history-gap follow-up
+
+| Betclic label | Provider canonical label | Evidence |
+|---|---|---|
+| Briton Ferry | Briton Ferry Llansawel AFC | Official club history confirms the current club was formed by the merger of Briton Ferry and Llansawel; current official site: https://www.britonferryllansawelafc.com/history.php |
+| Nyiregyhaza Spartacus FC | Nyiregyhaza | Hungarian Football Federation club record identifies Nyíregyháza Spartacus FC and its official club website: https://adatbank.mlsz.hu/club/63/0/29213/14/284459.html |
+
+These are exact club-identity variants. They do not merge youth/reserve profiles or alter any matching threshold.

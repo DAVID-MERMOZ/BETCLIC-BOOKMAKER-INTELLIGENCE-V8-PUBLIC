@@ -683,6 +683,15 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertIn("timeout-minutes: 15", block)
         self.assertIn("continue-on-error: true", block)
 
+    def test_main_workflow_ignores_test_and_docs_only_changes(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "main.yml").read_text(encoding="utf-8")
+        paths_ignore = workflow.split("    paths-ignore:", 1)[1].split("\n\n", 1)[0]
+        self.assertIn('"tests/**"', paths_ignore)
+        self.assertIn('"docs/**"', paths_ignore)
+
     def test_pilot_betclic_refresh_is_manual_only(self):
         from pathlib import Path
 
