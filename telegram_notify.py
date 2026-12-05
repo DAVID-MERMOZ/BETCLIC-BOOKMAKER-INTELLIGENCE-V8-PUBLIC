@@ -74,7 +74,7 @@ def write_delivery_status(status, result=None, error=None, source_key=None,
         payload["error_type"] = type(error).__name__
         payload["error_message"] = str(error)[:240]
     status_path.parent.mkdir(parents=True, exist_ok=True)
-    status_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\\n",
+    status_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
     return payload
 
