@@ -203,7 +203,7 @@ TEAM_ALIASES = {
     "pays bas": "netherlands",
     "angleterre": "england",
     "afrique du sud": "south africa",
-    "racing fc union luxembourg": "racing union luxemburg",
+    "racing union luxembourg": "racing union luxemburg",
     "renaissance ezzmamra": "renaissance zmamra",
     "mat maghrib association tetouan": "maghrib association tetouan",
     "zalaegerszegi": "zalaegerszegi te",
