@@ -683,6 +683,15 @@ class TelegramHybridDedupTests(unittest.TestCase):
         self.assertIn("timeout-minutes: 15", block)
         self.assertIn("continue-on-error: true", block)
 
+    def test_pilot_betclic_refresh_is_manual_only(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "pilot-validation.yml").read_text(encoding="utf-8")
+        marker = "      - name: Actualiser les fixtures et cotes Betclic avant les predictions"
+        block = workflow.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", block)
+
     def test_pilot_does_not_block_production_concurrency_group(self):
         from pathlib import Path
 
