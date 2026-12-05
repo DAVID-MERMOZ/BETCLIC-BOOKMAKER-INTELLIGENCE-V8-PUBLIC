@@ -1,8 +1,8 @@
 """Strict promotion gate for experimental hybrid forecasts.
 
-A blend must beat both the market-only and team-form-only baselines on
-Brier and Log Loss over the same chronological walk-forward sample.
-Passing remains a manual-review candidate; production is never auto-enabled.
+A calibrated blend must beat both market-only and team-form-only baselines on
+Brier and Log Loss and remain within the ECE tolerance of the market over the
+same chronological walk-forward sample. Passing remains manual-review only.
 """
 from __future__ import annotations
 import json
