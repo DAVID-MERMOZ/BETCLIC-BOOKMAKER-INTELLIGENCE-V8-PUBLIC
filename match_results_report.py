@@ -570,6 +570,16 @@ def main():
         1 for match in football_matches
         if (match["competition_name"] or "").strip()
     )
+    historical_cutoff = now_utc - timedelta(hours=6)
+    historical_fixtures = [
+        match for match in football_matches
+        if (parse_date(match["match_date"]) is not None
+            and parse_date(match["match_date"]) < historical_cutoff)
+    ]
+    historical_named_competitions = sum(
+        1 for match in historical_fixtures
+        if (match["competition_name"] or "").strip()
+    )
     historical_summary = {
         "generated_at_utc": now_utc.isoformat(),
         "historical_cutoff_hours_after_kickoff": 6,
@@ -577,6 +587,12 @@ def main():
         "matches_with_competition_name": named_competitions,
         "matches_missing_competition_name": total_matches - named_competitions,
         "competition_metadata_coverage_pct": round(100 * named_competitions / total_matches, 2) if total_matches else 0.0,
+        "historical_betclic_matches": len(historical_fixtures),
+        "historical_matches_with_competition_name": historical_named_competitions,
+        "historical_matches_missing_competition_name": len(historical_fixtures) - historical_named_competitions,
+        "historical_competition_metadata_coverage_pct": round(
+            100 * historical_named_competitions / len(historical_fixtures), 2
+        ) if historical_fixtures else 0.0,
         "manual_confirmed_skipped_current_matches": manual_confirmed_skipped,
         "historical_unmatched_matches": len(historical_unmatched),
         "upcoming_or_recent_unmatched_matches": len(upcoming_unmatched),
