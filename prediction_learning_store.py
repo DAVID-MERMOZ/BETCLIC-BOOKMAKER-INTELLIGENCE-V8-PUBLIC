@@ -1,4 +1,4 @@
-"""Persistent public archive for immutable pre-match forecast snapshots.
+"""Persistent private archive for immutable pre-match forecast snapshots.
 
 Only prediction-time fields are copied from the generated CSV. Private result links
 and final scores are never read or published here. Schema upgrades are additive.
