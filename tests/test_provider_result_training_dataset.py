@@ -86,6 +86,16 @@ class ProviderResultTrainingDatasetTests(unittest.TestCase):
             rows = load_provider_result_matches(c)
         self.assertEqual(rows, [])
 
+    def test_conflicting_manual_source_scores_are_excluded(self):
+        with sqlite3.connect(self.db) as c:
+            self.add_match(c, "m1", "Brentford - Everton")
+            self.add_manual_link(c, "m1", "Brentford - Everton", 2, 1,
+                                 candidate="manual-a")
+            self.add_manual_link(c, "m1", "Brentford - Everton", 1, 0,
+                                 candidate="manual-b")
+            rows = load_manual_validated_result_rows(c)
+        self.assertEqual(rows, [])
+
     def test_manual_rows_with_non_source_reviewer_are_excluded(self):
         with sqlite3.connect(self.db) as c:
             self.add_match(c, "m1", "Brentford - Everton")
