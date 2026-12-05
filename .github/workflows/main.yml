@@ -229,11 +229,11 @@ jobs:
         run: python espn_results.py
 
       - name: Enrichir les competitions des matchs Betclic historiques (sans ecrasement)
-        timeout-minutes: 5
+        timeout-minutes: 8
         continue-on-error: true
         env:
           BETCLIC_COMPETITION_BACKFILL_APPROVED: YES
-        run: python backfill_competition_metadata.py --apply --limit 80
+        run: python backfill_competition_metadata.py --apply --limit 50
 
       # Le registre nominatif est conserve uniquement dans le depot prive.
       - name: Restaurer le registre prive de validation humaine
