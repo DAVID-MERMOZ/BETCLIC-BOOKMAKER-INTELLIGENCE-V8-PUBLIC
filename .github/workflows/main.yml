@@ -367,6 +367,16 @@ jobs:
             GH_TOKEN="$GITHUB_TOKEN" gh release delete betclic-learning-public-latest --repo ${{ github.repository }} --cleanup-tag --yes
             echo "Ancienne release publique supprimee apres migration privee reussie."
           fi
+          if [ ! -s data/betclic_prediction_learning.db ]; then
+            python - <<'PY'
+          import sqlite3
+          from prediction_learning_store import ensure_schema
+          with sqlite3.connect("data/betclic_prediction_learning.db") as conn:
+              ensure_schema(conn)
+              conn.commit()
+          print("Nouvelle archive privee initialisee.")
+          PY
+          fi
       - name: Detecter les changements de cotes sans modifier la base
         run: python lightweight_change_collector.py
 
