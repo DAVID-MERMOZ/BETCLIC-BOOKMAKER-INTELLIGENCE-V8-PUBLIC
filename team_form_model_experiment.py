@@ -1,6 +1,7 @@
 """Modele de forme des equipes: validation chronologique walk-forward."""
 import csv
 import hashlib
+from difflib import SequenceMatcher
 import json
 import sqlite3
 from collections import Counter, defaultdict
@@ -524,11 +525,34 @@ UPCOMING_HISTORY_GAPS_PATH = Path("reports/upcoming_team_history_gaps.csv")
 UPCOMING_HISTORY_GAP_FIELDS = [
     "match_id", "match_name", "kickoff_utc", "home_team", "away_team",
     "home_prior_matches", "away_prior_matches", "home_team_key", "away_team_key",
-    "missing_history_teams", "diagnostic",
+    "missing_history_teams", "home_similar_history_keys", "away_similar_history_keys", "diagnostic",
 ]
 
 
-def history_gap_record(match_id, match_name, kickoff, home, away, home_n, away_n):
+def similar_prior_history_keys(team, kickoff, history, limit=3, minimum_similarity=0.55):
+    """Liste des clés fournisseur proches pour examen humain seulement; aucun alias automatique."""
+    target = team_key(team)
+    target_name, target_profile = target.rsplit("|", 1)
+    candidates = set()
+    for row in history:
+        if row.get("date") is None or row["date"] >= kickoff:
+            continue
+        for key in (row.get("home"), row.get("away")):
+            if not key or key == target:
+                continue
+            name, profile = key.rsplit("|", 1)
+            if profile == target_profile:
+                candidates.add(name)
+    scored = []
+    for name in candidates:
+        score = SequenceMatcher(None, target_name, name).ratio()
+        if score >= minimum_similarity:
+            scored.append((score, name + "|" + target_profile))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return " || ".join(f"{key}:{score:.2f}" for score, key in scored[:limit])
+
+
+def history_gap_record(match_id, match_name, kickoff, home, away, home_n, away_n, history=None):
     """Expose les équipes sans historique fournisseur; n'effectue aucun rapprochement flou."""
     missing = []
     if int(home_n) == 0:
@@ -548,6 +572,8 @@ def history_gap_record(match_id, match_name, kickoff, home, away, home_n, away_n
         "home_team_key": team_key(home) if home else "",
         "away_team_key": team_key(away) if away else "",
         "missing_history_teams": ";".join(missing),
+        "home_similar_history_keys": similar_prior_history_keys(home, kickoff, history or []) if home and kickoff else "",
+        "away_similar_history_keys": similar_prior_history_keys(away, kickoff, history or []) if away and kickoff else "",
         "diagnostic": "NO_PRIOR_PROVIDER_HISTORY_EXACT_CANONICAL_KEY",
     }
 
@@ -602,7 +628,7 @@ def build_upcoming_dataset(db_path=DB_PATH):
         af = team_form(history, away, kickoff, minimum_matches=1)
         if hf is None or af is None:
             gap = history_gap_record(
-                match_id, name, kickoff, home, away, home_n, away_n
+                match_id, name, kickoff, home, away, home_n, away_n, history=history
             )
             if gap is not None:
                 history_gaps.append(gap)
